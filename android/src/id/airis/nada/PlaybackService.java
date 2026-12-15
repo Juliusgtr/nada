@@ -96,7 +96,8 @@ public class PlaybackService extends Service {
             title = intent.getStringExtra("title");
             artist = intent.getStringExtra("artist");
             if (title == null) title = "Nada♪";
-            if (artist == null) artist = isDevil() ? "Bersama Black Devil" : "Bersama Airis-chan";
+            if (artist == null) artist = isDevil() ? "Bersama Black Devil"
+                    : isCover() ? "Bersama Cover Vibes" : "Bersama Airis-chan";
             boolean wasPlaying = playing;
             playing = intent.getBooleanExtra("playing", false);
             updateSession();
@@ -133,7 +134,8 @@ public class PlaybackService extends Service {
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, "Nada♪")
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bitmaps()[0])
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,
+                        coverArt() != null ? coverArt() : bitmaps()[0])
                 .build());
         session.setPlaybackState(new PlaybackState.Builder()
                 .setState(playing ? PlaybackState.STATE_PLAYING
@@ -156,6 +158,16 @@ public class PlaybackService extends Service {
                 .getString("skin", "airis"));
     }
 
+    private boolean isCover() {
+        return "cover".equals(getSharedPreferences("nada", MODE_PRIVATE)
+                .getString("skin", "airis"));
+    }
+
+    // Album art cover lagu (tema Cover Vibes), null bila tidak ada.
+    private Bitmap coverArt() {
+        return isCover() ? MainActivity.coverBitmap() : null;
+    }
+
     private int[] frames() {
         return isDevil() ? FRAMES_DEVIL : FRAMES_AIRIS;
     }
@@ -174,11 +186,17 @@ public class PlaybackService extends Service {
         views.setTextColor(R.id.notif_title, devil ? 0xFFF5F0F0 : 0xFF3D2C3A);
         views.setTextColor(R.id.notif_artist, devil ? 0xFFB8A6AB : 0xFFA07D94);
         views.setTextColor(R.id.notif_status, devil ? 0xFFF87171 : 0xFFFF5FA2);
-        views.setImageViewResource(R.id.notif_airis, frames()[frame]);
+        if (coverArt() != null) {
+            views.setImageViewBitmap(R.id.notif_airis, coverArt());
+        } else {
+            views.setImageViewResource(R.id.notif_airis, frames()[frame]);
+        }
         views.setTextViewText(R.id.notif_title, title);
         views.setTextViewText(R.id.notif_artist, artist);
         views.setTextViewText(R.id.notif_status, playing
-                ? (devil ? "🦇 Sedang diputar 🦇" : STATUS_PLAYING[frame])
+                ? (devil ? "🦇 Sedang diputar 🦇"
+                        : isCover() ? "💿 Sedang diputar 💿"
+                        : STATUS_PLAYING[frame])
                 : "⏸ Jeda — tap untuk membuka");
         return views;
     }
@@ -213,7 +231,7 @@ public class PlaybackService extends Service {
                 : new Notification.Builder(this);
         return builder
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setLargeIcon(bitmaps()[frame])
+                .setLargeIcon(coverArt() != null ? coverArt() : bitmaps()[frame])
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setSubText(playing ? STATUS_PLAYING[frame] : "⏸ Jeda")
