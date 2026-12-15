@@ -33,8 +33,10 @@ public class PlaybackService extends Service {
     public static final String ACTION_NEXT = "id.airis.nada.NEXT";
     public static final String ACTION_PREV = "id.airis.nada.PREV";
 
-    private static final int[] FRAMES = {
+    private static final int[] FRAMES_AIRIS = {
             R.drawable.airis_frame1, R.drawable.airis_frame2, R.drawable.airis_frame3};
+    private static final int[] FRAMES_DEVIL = {
+            R.drawable.devil_frame1, R.drawable.devil_frame2, R.drawable.devil_frame3};
     private static final String[] STATUS_PLAYING = {
             "♪ Sedang diputar ♪", "♫ Sedang diputar ♫", "♪ Sedang diputar ♫"};
 
@@ -42,16 +44,17 @@ public class PlaybackService extends Service {
     private String artist = "Bersama Airis-chan";
     private boolean playing = false;
     private int frame = 0;
-    private Bitmap[] frameBitmaps;
+    private Bitmap[] airisBitmaps;
+    private Bitmap[] devilBitmaps;
     private MediaSession session;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final Runnable animator = new Runnable() {
         @Override public void run() {
             if (!playing) return;
-            frame = (frame + 1) % FRAMES.length;
+            frame = (frame + 1) % frames().length;
             notifyNow();
-            NadaWidget.updateAll(PlaybackService.this, title, artist, playing, FRAMES[frame]);
+            NadaWidget.updateAll(PlaybackService.this, title, artist, playing, frames()[frame]);
             handler.postDelayed(this, 900);
         }
     };
@@ -59,9 +62,11 @@ public class PlaybackService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        frameBitmaps = new Bitmap[FRAMES.length];
-        for (int i = 0; i < FRAMES.length; i++) {
-            frameBitmaps[i] = BitmapFactory.decodeResource(getResources(), FRAMES[i]);
+        airisBitmaps = new Bitmap[FRAMES_AIRIS.length];
+        devilBitmaps = new Bitmap[FRAMES_DEVIL.length];
+        for (int i = 0; i < FRAMES_AIRIS.length; i++) {
+            airisBitmaps[i] = BitmapFactory.decodeResource(getResources(), FRAMES_AIRIS[i]);
+            devilBitmaps[i] = BitmapFactory.decodeResource(getResources(), FRAMES_DEVIL[i]);
         }
         session = new MediaSession(this, "NadaSession");
         session.setCallback(new MediaSession.Callback() {
@@ -91,7 +96,7 @@ public class PlaybackService extends Service {
             title = intent.getStringExtra("title");
             artist = intent.getStringExtra("artist");
             if (title == null) title = "Nada♪";
-            if (artist == null) artist = "Bersama Airis-chan";
+            if (artist == null) artist = isDevil() ? "Bersama Black Devil" : "Bersama Airis-chan";
             boolean wasPlaying = playing;
             playing = intent.getBooleanExtra("playing", false);
             updateSession();
@@ -100,7 +105,7 @@ public class PlaybackService extends Service {
                     .putString("widget_artist", artist)
                     .putBoolean("widget_playing", playing)
                     .apply();
-            NadaWidget.updateAll(this, title, artist, playing, FRAMES[frame]);
+            NadaWidget.updateAll(this, title, artist, playing, frames()[frame]);
             handler.removeCallbacks(animator);
             if (playing) {
                 if (!wasPlaying) frame = 0;
@@ -128,7 +133,7 @@ public class PlaybackService extends Service {
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, "Nada♪")
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, frameBitmaps[0])
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bitmaps()[0])
                 .build());
         session.setPlaybackState(new PlaybackState.Builder()
                 .setState(playing ? PlaybackState.STATE_PLAYING
@@ -146,14 +151,35 @@ public class PlaybackService extends Service {
         if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification());
     }
 
+    private boolean isDevil() {
+        return "devil".equals(getSharedPreferences("nada", MODE_PRIVATE)
+                .getString("skin", "airis"));
+    }
+
+    private int[] frames() {
+        return isDevil() ? FRAMES_DEVIL : FRAMES_AIRIS;
+    }
+
+    private Bitmap[] bitmaps() {
+        return isDevil() ? devilBitmaps : airisBitmaps;
+    }
+
     private RemoteViews buildRemoteViews() {
         RemoteViews views = new RemoteViews(getPackageName(),
                 R.layout.notification_playback);
-        views.setImageViewResource(R.id.notif_airis, FRAMES[frame]);
+        boolean devil = isDevil();
+        views.setInt(R.id.notif_root, "setBackgroundResource",
+                devil ? R.drawable.notification_bg_devil
+                        : R.drawable.notification_bg);
+        views.setTextColor(R.id.notif_title, devil ? 0xFFF5F0F0 : 0xFF3D2C3A);
+        views.setTextColor(R.id.notif_artist, devil ? 0xFFB8A6AB : 0xFFA07D94);
+        views.setTextColor(R.id.notif_status, devil ? 0xFFF87171 : 0xFFFF5FA2);
+        views.setImageViewResource(R.id.notif_airis, frames()[frame]);
         views.setTextViewText(R.id.notif_title, title);
         views.setTextViewText(R.id.notif_artist, artist);
-        views.setTextViewText(R.id.notif_status,
-                playing ? STATUS_PLAYING[frame] : "⏸ Jeda — tap untuk membuka");
+        views.setTextViewText(R.id.notif_status, playing
+                ? (devil ? "🦇 Sedang diputar 🦇" : STATUS_PLAYING[frame])
+                : "⏸ Jeda — tap untuk membuka");
         return views;
     }
 
@@ -171,7 +197,7 @@ public class PlaybackService extends Service {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID, "Pemutaran musik",
                     NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Animasi Airis-chan dan kendali musik");
+            channel.setDescription("Animasi maskot dan kendali musik");
             manager.createNotificationChannel(channel);
         }
 
@@ -187,7 +213,7 @@ public class PlaybackService extends Service {
                 : new Notification.Builder(this);
         return builder
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setLargeIcon(frameBitmaps[frame])
+                .setLargeIcon(bitmaps()[frame])
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setSubText(playing ? STATUS_PLAYING[frame] : "⏸ Jeda")
