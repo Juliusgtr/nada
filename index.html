@@ -476,7 +476,7 @@ window.__nadaNativePrepared=function(durationMs,playing){
 window.__nadaNativeEnded=function(){nativePlaying=false;step(1,true);};
 window.__nadaNativeError=function(){
   nativePlaying=false;errorStreak++;updatePlayUI();
-  if(errorStreak<5){toast("Lagu ini tidak bisa diputar, lanjut berikutnya");step(1,true);}
+  if(errorStreak<5){toast("Lagu ini tidak bisa diputar (format mungkin tidak didukung), lanjut berikutnya");step(1,true);}
   else toast("Beberapa lagu gagal diputar, berhenti dulu ya");
 };
 setInterval(()=>{
