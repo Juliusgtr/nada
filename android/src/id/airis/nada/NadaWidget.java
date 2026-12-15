@@ -21,10 +21,13 @@ public class NadaWidget extends AppWidgetProvider {
         SharedPreferences prefs =
                 context.getSharedPreferences("nada", Context.MODE_PRIVATE);
         boolean devil = "devil".equals(prefs.getString("skin", "airis"));
+        boolean cover = "cover".equals(prefs.getString("skin", "airis"));
         updateAll(context,
                 prefs.getString("widget_title", "Nada♪"),
                 prefs.getString("widget_artist",
-                        devil ? "Bersama Black Devil" : "Bersama Airis-chan"),
+                        devil ? "Bersama Black Devil"
+                                : cover ? "Bersama Cover Vibes"
+                                : "Bersama Airis-chan"),
                 prefs.getBoolean("widget_playing", false),
                 devil ? R.drawable.devil_frame1 : R.drawable.airis_frame1);
     }
@@ -63,7 +66,15 @@ public class NadaWidget extends AppWidgetProvider {
         views.setInt(R.id.widget_prev, "setColorFilter", tint);
         views.setInt(R.id.widget_play, "setColorFilter", tint);
         views.setInt(R.id.widget_next, "setColorFilter", tint);
-        views.setImageViewResource(R.id.widget_airis, frameRes);
+        boolean cover = "cover".equals(context
+                .getSharedPreferences("nada", Context.MODE_PRIVATE)
+                .getString("skin", "airis"));
+        if (cover && MainActivity.coverBitmap() != null) {
+            views.setImageViewBitmap(R.id.widget_airis,
+                    MainActivity.coverBitmap());
+        } else {
+            views.setImageViewResource(R.id.widget_airis, frameRes);
+        }
         views.setTextViewText(R.id.widget_title, title);
         views.setTextViewText(R.id.widget_artist, artist);
         views.setImageViewResource(R.id.widget_play, playing
