@@ -36,7 +36,7 @@
   .petals i:nth-child(7){left:93%;animation-duration:12.5s;animation-delay:6s}
   .petals i:nth-child(8){left:44%;animation-duration:16s;animation-delay:7s;width:9px;height:9px}
   @keyframes fall{to{transform:translate(-46px,112vh) rotate(340deg)}}
-  @media(prefers-reduced-motion:reduce){.petals{display:none}*{animation:none!important}}
+  @media(prefers-reduced-motion:reduce){.petals,.bats,.blood-rain{display:none}*{animation:none!important}}
   header{display:flex;align-items:center;gap:12px;margin-bottom:18px;min-width:0}
   header>div{min-width:0}
   header p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -224,6 +224,126 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
 .bottom-nav button{padding:13px 4px;font-size:14.5px;min-width:0}
 @media(max-width:380px){.bottom-nav button{font-size:13px;padding:12px 2px}}
 #list{overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;max-height:calc(100vh - 440px);max-height:calc(100dvh - 440px);} #list:empty{display:none}
+
+/* ===== Tema Black Devil ===== */
+.mascot-devil{display:none}
+html[data-skin="devil"] .mascot-airis{display:none}
+html[data-skin="devil"] .mascot-devil{display:block}
+html[data-skin="devil"] body{background:linear-gradient(180deg,#0a0507 0%,#1a0508 55%,#050505 100%) fixed,#050505;color:#f5f0f0}
+html[data-skin="devil"] body::before{content:"";position:fixed;inset:-20% -30%;z-index:0;pointer-events:none;
+  background:radial-gradient(45% 32% at 22% 78%,rgba(190,190,200,.16),transparent 70%),
+             radial-gradient(52% 36% at 78% 88%,rgba(160,160,175,.13),transparent 70%),
+             radial-gradient(38% 26% at 55% 12%,rgba(220,38,38,.10),transparent 70%);
+  animation:fogDrift 16s ease-in-out infinite alternate}
+@keyframes fogDrift{from{transform:translateX(-4%)}to{transform:translateX(4%)}}
+html[data-skin="devil"] .card{background:rgba(20,14,17,.94);border-color:#4a1218;box-shadow:0 18px 45px rgba(0,0,0,.75)}
+html[data-skin="devil"] .logo{background:radial-gradient(circle at 50% 38%,#3d0a10,#0d0507 72%);border-color:#7f1d1d;place-items:center}
+html[data-skin="devil"] .logo svg{width:48px;height:48px;margin-bottom:0}
+/* lingkaran jadi bulan merah gelap, maskot besar sayapnya keluar lingkaran */
+html[data-skin="devil"] .disc{background:radial-gradient(circle at 50% 38%,#991b1b 0%,#450a0a 52%,#160507 82%,#050505 100%)!important;border-color:#b91c1c;overflow:visible;box-shadow:0 0 0 6px rgba(185,28,28,.16),0 22px 55px rgba(220,38,38,.45)}
+html[data-skin="devil"] .disc-wrap::before{border-color:rgba(185,28,28,.55)}
+html[data-skin="devil"] .playing .disc-wrap::before{animation:none}
+html[data-skin="devil"] .disc .mascot-devil{animation:none}
+.disc .devil-big{position:absolute;left:50%;top:50%;z-index:2;pointer-events:none;overflow:visible;
+  width:min(172%,calc(100vw - 44px));height:auto;margin:0;transform:translate(-50%,-50%);
+  filter:drop-shadow(0 14px 22px rgba(0,0,0,.65))}
+.devil-big .wing-l,.devil-big .wing-r,.devil-big .devil-head,.devil-big .devil-eye2,.devil-big .blood-drop{transform-box:fill-box;will-change:transform,opacity}
+.devil-big .wing-l{transform-origin:94% 42%;animation:wingFlapL 5s ease-in-out infinite alternate}
+.devil-big .wing-r{transform-origin:6% 42%;animation:wingFlapR 5s ease-in-out infinite alternate}
+@keyframes wingFlapL{from{transform:rotate(3.5deg)}to{transform:rotate(-5deg)}}
+@keyframes wingFlapR{from{transform:rotate(-3.5deg)}to{transform:rotate(5deg)}}
+.devil-big .devil-head{transform-origin:50% 32%;animation:headNod 5s ease-in-out infinite alternate}
+@keyframes headNod{from{transform:translateY(0) rotate(-.7deg)}to{transform:translateY(5px) rotate(.7deg)}}
+.devil-big .devil-eye2{transform-origin:center;animation:eyeBlinkDim 5.2s ease-in-out infinite}
+@keyframes eyeBlinkDim{0%,88%,100%{transform:scaleY(1);opacity:.5}92%,95%{transform:scaleY(.08);opacity:.35}}
+.devil-big .blood-drop{transform-origin:50% 0;opacity:0;animation:bloodDrip 4.4s ease-in infinite}
+.devil-big .blood-drop.d2{animation-delay:2.2s}
+@keyframes bloodDrip{0%{transform:translateY(0) scale(.55);opacity:0}14%{opacity:.95}
+  30%{transform:translateY(4px) scale(1);opacity:.95}72%{transform:translateY(34px) scale(.92);opacity:.9}
+  100%{transform:translateY(48px) scale(.8);opacity:0}}
+/* lagu diputar: kepakan + anggukan lebih hidup, mata menyala terang */
+.playing .devil-big .wing-l,.playing .devil-big .wing-r,.playing .devil-big .devil-head{animation-duration:1.5s}
+.playing .devil-big .devil-eye2{animation:eyeBlinkBright 3.4s ease-in-out infinite}
+@keyframes eyeBlinkBright{0%,86%,100%{transform:scaleY(1);opacity:1}90%,94%{transform:scaleY(.08);opacity:.8}}
+.playing .devil-big .blood-drop{animation-duration:2.3s}
+.playing .devil-big .blood-drop.d2{animation-delay:1.15s}
+.devil-eye{opacity:.5}
+.playing .devil-eye{animation:eyePulse 1.1s ease-in-out infinite alternate}
+@keyframes eyePulse{from{opacity:.55}to{opacity:1}}
+html[data-skin="devil"] .petals i{top:auto;bottom:-16px;width:6px;height:6px;border-radius:50%;
+  background:radial-gradient(circle,#fca5a5,#dc2626 60%,transparent);opacity:.85;animation-name:emberRise}
+@keyframes emberRise{to{transform:translate(34px,-112vh) scale(.35);opacity:.15}}
+.bats{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0;display:none}
+html[data-skin="devil"] .bats{display:block}
+.bats svg{position:absolute;left:-70px;width:52px;height:24px;opacity:.8;animation:batFly linear infinite}
+.bats svg:nth-child(1){top:1%;animation-duration:17s}
+.bats svg:nth-child(2){top:6%;width:38px;animation-duration:23s;animation-delay:5s}
+.bats svg:nth-child(3){top:64%;width:46px;animation-duration:20s;animation-delay:9s}
+.bats svg:nth-child(4){top:80%;width:32px;animation-duration:26s;animation-delay:2s}
+@keyframes batFly{0%{transform:translate(0,0) rotate(-4deg)}25%{transform:translate(32vw,-26px) rotate(5deg)}
+  50%{transform:translate(58vw,14px) rotate(-5deg)}75%{transform:translate(84vw,-20px) rotate(4deg)}
+  100%{transform:translate(calc(100vw + 90px),0) rotate(-3deg)}}
+html[data-skin="devil"] .thumb{background:linear-gradient(135deg,#3f3f46,#18181b)!important;color:#f87171}
+html[data-skin="devil"] .play,html[data-skin="devil"] .add-main,
+html[data-skin="devil"] .bottom-nav button.on,html[data-skin="devil"] .empty-scan,
+html[data-skin="devil"] .chip.on{box-shadow:0 10px 26px rgba(220,38,38,.45)}
+html[data-skin="devil"] .row-btn.fav{color:#ef4444}
+html[data-skin="devil"] .row-btn.fav svg{fill:#ef4444}
+html[data-skin="devil"] .toast{background:#1c0a0d;color:#fecaca;border:1px solid #7f1d1d}
+/* tombol + panel tema */
+.theme-open{border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:99px;
+  padding:9px 18px;font-family:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
+.theme-open:active{transform:scale(.96)}
+.theme-backdrop{position:fixed;inset:0;background:rgba(10,4,8,.5);z-index:19;opacity:0;pointer-events:none;transition:opacity .25s}
+.theme-backdrop.show{opacity:1;pointer-events:auto}
+.theme-sheet{position:fixed;left:50%;bottom:0;transform:translate(-50%,105%);width:min(520px,100vw);
+  max-height:82dvh;overflow-y:auto;background:var(--card);color:var(--text);border:2px solid var(--line);
+  border-bottom:0;border-radius:26px 26px 0 0;padding:14px 18px calc(18px + env(safe-area-inset-bottom));
+  z-index:20;transition:transform .28s ease;box-shadow:0 -14px 44px rgba(0,0,0,.35)}
+.theme-sheet.show{transform:translate(-50%,0)}
+.theme-sheet h3{margin:2px 0 4px;font-size:17px}
+.theme-sheet p{margin:0 0 12px;color:var(--muted);font-size:13px}
+.theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.theme-opt{position:relative;border:2px solid var(--line);border-radius:20px;padding:14px 10px 12px;
+  cursor:pointer;text-align:center;font-family:inherit;font-weight:800;font-size:14.5px}
+.theme-opt svg{width:74px;height:74px;display:block;margin:0 auto 8px}
+.theme-opt small{display:block;font-weight:600;font-size:11.5px;opacity:.75;margin-top:3px}
+.theme-opt.on{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:1px}
+.theme-opt .check{position:absolute;top:8px;right:10px;width:22px;height:22px;border-radius:50%;
+  background:var(--accent);color:#fff;font-size:13px;line-height:22px;display:none}
+.theme-opt.on .check{display:block}
+.theme-opt.opt-airis{background:linear-gradient(160deg,#fff0f6,#eef6ff);color:#3d2c3a}
+.theme-opt.opt-devil{background:linear-gradient(160deg,#1c0508,#050505);color:#fecaca;border-color:#4a1218}
+.theme-colors{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:15px;color:var(--muted);font-size:13px;font-weight:700}
+.theme-close{width:100%;margin-top:15px;border:0;border-radius:99px;padding:12px;cursor:pointer;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-family:inherit;font-size:14.5px;font-weight:800}
+@media(max-height:640px){.theme-opt svg{width:54px;height:54px}.theme-sheet{padding-top:10px}}
+
+/* status bar transparan: header turun sebesar tinggi status bar */
+.app{padding-top:calc(18px + var(--statusbar,0px))}
+@media(max-height:760px){.app{padding-top:calc(8px + var(--statusbar,0px))!important}}
+/* hujan darah Black Devil: tetes tipis dari tepi atas, tembus sentuhan */
+.blood-rain{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0;display:none}
+html[data-skin="devil"] .blood-rain{display:block}
+.blood-rain i{position:absolute;top:-22px;width:3px;height:15px;border-radius:50% 50% 60% 60%/38% 38% 70% 70%;
+  background:linear-gradient(180deg,rgba(239,68,68,0),rgba(220,38,38,.85) 55%,#991b1b);
+  opacity:.6;animation:bloodRain linear infinite}
+@keyframes bloodRain{0%{transform:translateY(0);opacity:0}8%{opacity:.6}
+  88%{opacity:.55}100%{transform:translateY(112vh);opacity:0}}
+.blood-rain i:nth-child(1){left:4%;animation-duration:3.4s;animation-delay:-.6s}
+.blood-rain i:nth-child(2){left:11%;animation-duration:4.6s;animation-delay:-2.4s;height:11px}
+.blood-rain i:nth-child(3){left:19%;animation-duration:3.1s;animation-delay:-1.5s}
+.blood-rain i:nth-child(4){left:27%;animation-duration:5s;animation-delay:-3.8s;height:12px}
+.blood-rain i:nth-child(5){left:35%;animation-duration:3.7s;animation-delay:-.2s}
+.blood-rain i:nth-child(6){left:43%;animation-duration:4.3s;animation-delay:-2.9s;height:17px}
+.blood-rain i:nth-child(7){left:51%;animation-duration:3.3s;animation-delay:-1.9s}
+.blood-rain i:nth-child(8){left:59%;animation-duration:4.9s;animation-delay:-.9s;height:11px}
+.blood-rain i:nth-child(9){left:67%;animation-duration:3.6s;animation-delay:-3.2s}
+.blood-rain i:nth-child(10){left:75%;animation-duration:4.5s;animation-delay:-1.2s;height:13px}
+.blood-rain i:nth-child(11){left:83%;animation-duration:3.2s;animation-delay:-2.1s}
+.blood-rain i:nth-child(12){left:91%;animation-duration:4.8s;animation-delay:-.4s;height:12px}
+.blood-rain i:nth-child(13){left:97%;animation-duration:3.9s;animation-delay:-2.7s}
+@media(prefers-reduced-motion:reduce){.blood-rain{display:none!important}}
 </style>
 </head>
 <body>
@@ -291,13 +411,68 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
       <text x="196" y="86" font-size="22" font-weight="800" fill="#5aa9ff">♫</text>
       <text x="22" y="88" font-size="19" font-weight="800" fill="#ff5fa2">♪</text>
     </symbol>
+
+    <symbol id="devilMascot" viewBox="0 0 240 240">
+      <defs>
+        <radialGradient id="devilGlow" cx=".5" cy=".42" r=".55">
+          <stop offset="0" stop-color="#dc2626" stop-opacity=".38"/>
+          <stop offset="1" stop-color="#dc2626" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="boneGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fafaf9"/><stop offset="1" stop-color="#a8a29e"/>
+        </linearGradient>
+      </defs>
+      <circle cx="120" cy="118" r="104" fill="url(#devilGlow)"/>
+      <!-- sayap kelelawar -->
+      <g fill="#171114" stroke="#991b1b" stroke-width="3" stroke-linejoin="round">
+        <path d="M92 92 L52 58 L8 44 L30 84 L14 104 L44 104 L34 132 L66 116 L72 142 L92 118 Z"/>
+        <path d="M148 92 L188 58 L232 44 L210 84 L226 104 L196 104 L206 132 L174 116 L168 142 L148 118 Z"/>
+      </g>
+      <g stroke="#5b1a20" stroke-width="3" fill="none">
+        <path d="M90 96 L32 86 M90 104 L46 106 M90 112 L68 118"/>
+        <path d="M150 96 L208 86 M150 104 L194 106 M150 112 L172 118"/>
+      </g>
+      <!-- tanduk -->
+      <g fill="#450a0a" stroke="#b91c1c" stroke-width="3" stroke-linejoin="round">
+        <path d="M86 58 L64 14 L52 4 L66 44 L76 66 Z"/>
+        <path d="M154 58 L176 14 L188 4 L174 44 L164 66 Z"/>
+      </g>
+      <!-- tengkorak -->
+      <ellipse cx="120" cy="104" rx="54" ry="56" fill="url(#boneGrad)" stroke="#292524" stroke-width="3.5"/>
+      <path d="M76 128 L164 128 L150 178 L90 178 Z" fill="url(#boneGrad)" stroke="#292524" stroke-width="3.5" stroke-linejoin="round"/>
+      <rect x="90" y="158" width="60" height="34" rx="5" fill="url(#boneGrad)" stroke="#292524" stroke-width="3.5"/>
+      <ellipse cx="86" cy="140" rx="13" ry="10" fill="#a8a29e" opacity=".65"/>
+      <ellipse cx="154" cy="140" rx="13" ry="10" fill="#a8a29e" opacity=".65"/>
+      <path d="M112 50 L122 68 L110 82 L120 96" fill="none" stroke="#292524" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M150 62 L160 76 L150 88" fill="none" stroke="#292524" stroke-width="3" stroke-linecap="round"/>
+      <!-- mata garang -->
+      <path d="M76 96 L110 88 L106 122 L82 124 Z" fill="#0a080a"/>
+      <path d="M164 96 L130 88 L134 122 L158 124 Z" fill="#0a080a"/>
+      <circle class="devil-eye" cx="94" cy="106" r="10" fill="#ef4444"/>
+      <circle class="devil-eye" cx="146" cy="106" r="10" fill="#ef4444"/>
+      <circle cx="94" cy="106" r="4" fill="#fee2e2"/>
+      <circle cx="146" cy="106" r="4" fill="#fee2e2"/>
+      <path d="M74 88 L112 80 M166 88 L128 80" stroke="#292524" stroke-width="6" stroke-linecap="round"/>
+      <!-- hidung + gigi + taring -->
+      <path d="M110 142 L130 142 L120 124 Z" fill="#0a080a"/>
+      <path d="M90 174 L150 174" stroke="#292524" stroke-width="3.5"/>
+      <path d="M102 160 L102 190 M114 160 L114 190 M126 160 L126 190 M138 160 L138 190" stroke="#292524" stroke-width="3.5"/>
+      <path d="M94 174 L104 174 L99 194 Z M146 174 L136 174 L141 194 Z" fill="#fafaf9" stroke="#292524" stroke-width="2.5" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="batSilhouette" viewBox="0 0 100 44">
+      <path d="M50 14 L44 4 L42 14 C30 4 16 2 2 8 L14 16 L8 24 L22 22 L20 32 L34 24 L42 30 L46 24 L54 24 L58 30 L66 24 L80 32 L78 22 L92 24 L86 16 L98 8 C84 2 70 4 58 14 L56 4 Z" fill="#0a0507"/>
+      <circle cx="46" cy="19" r="2" fill="#ef4444"/>
+      <circle cx="54" cy="19" r="2" fill="#ef4444"/>
+    </symbol>
   </defs>
 </svg>
 <div class="petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="bats" aria-hidden="true"><svg><use href="#batSilhouette"/></svg><svg><use href="#batSilhouette"/></svg><svg><use href="#batSilhouette"/></svg><svg><use href="#batSilhouette"/></svg></div>
+<div class="blood-rain" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <div class="app">
   <header>
-    <div class="logo"><svg aria-hidden="true"><use href="#airisMascot"/></svg></div>
-    <div><h1>Nada<span>♪</span></h1><p>Bersama Airis-chan · ringan &amp; offline</p></div>
+    <div class="logo"><svg class="mascot-airis" aria-hidden="true"><use href="#airisMascot"/></svg><svg class="mascot-devil" aria-hidden="true"><use href="#devilMascot"/></svg></div>
+    <div><h1>Nada<span>♪</span></h1><p id="subtitle">Bersama Airis-chan · ringan &amp; offline</p></div>
     <div class="spacer"></div>
     <button class="icon-btn" id="themeBtn" aria-label="Mode gelap/terang"></button>
   </header>
@@ -305,7 +480,43 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
   <main>
     <section class="card player" id="playerCard">
       <div class="disc-wrap">
-        <div class="disc" id="disc"><svg class="mascot" aria-hidden="true"><use href="#airisMascot"/></svg></div>
+        <div class="disc" id="disc"><svg class="mascot mascot-airis" aria-hidden="true"><use href="#airisMascot"/></svg><svg class="mascot mascot-devil devil-big" viewBox="0 0 480 290" aria-hidden="true">
+          <g class="wing-l"><path d="M212 104 C168 58 98 30 12 24 L46 72 L18 88 L64 100 L42 130 L94 124 L84 162 L134 136 L140 176 L180 142 L196 174 L214 146 Z" fill="#141013" stroke="#991b1b" stroke-width="4" stroke-linejoin="round"/>
+          <g stroke="#6d1420" stroke-width="3.5" fill="none" stroke-linecap="round"><path d="M206 108 L48 76 M202 122 L66 104 M198 136 L96 128 M192 148 L142 140"/></g>
+          <path d="M212 104 L226 78 L236 104 L222 122 Z" fill="#1c1418" stroke="#991b1b" stroke-width="3.5" stroke-linejoin="round"/></g>
+          <g class="wing-r"><g transform="translate(480 0) scale(-1 1)"><path d="M212 104 C168 58 98 30 12 24 L46 72 L18 88 L64 100 L42 130 L94 124 L84 162 L134 136 L140 176 L180 142 L196 174 L214 146 Z" fill="#141013" stroke="#991b1b" stroke-width="4" stroke-linejoin="round"/>
+          <g stroke="#6d1420" stroke-width="3.5" fill="none" stroke-linecap="round"><path d="M206 108 L48 76 M202 122 L66 104 M198 136 L96 128 M192 148 L142 140"/></g>
+          <path d="M212 104 L226 78 L236 104 L222 122 Z" fill="#1c1418" stroke="#991b1b" stroke-width="3.5" stroke-linejoin="round"/></g></g>
+          <g class="devil-head">
+            <g fill="#450a0a" stroke="#b91c1c" stroke-width="4" stroke-linejoin="round">
+              <path d="M198 62 L168 8 L152 2 L176 48 L188 74 Z"/>
+              <path d="M282 62 L312 8 L328 2 L304 48 L292 74 Z"/>
+            </g>
+            <ellipse cx="240" cy="116" rx="64" ry="66" fill="url(#boneGrad)" stroke="#292524" stroke-width="4"/>
+            <path d="M190 142 L290 142 L272 196 L208 196 Z" fill="url(#boneGrad)" stroke="#292524" stroke-width="4" stroke-linejoin="round"/>
+            <rect x="206" y="178" width="68" height="38" rx="6" fill="url(#boneGrad)" stroke="#292524" stroke-width="4"/>
+            <ellipse cx="198" cy="156" rx="15" ry="11" fill="#a8a29e" opacity=".6"/>
+            <ellipse cx="282" cy="156" rx="15" ry="11" fill="#a8a29e" opacity=".6"/>
+            <path d="M228 56 L240 76 L226 92 L238 108" fill="none" stroke="#292524" stroke-width="4" stroke-linecap="round"/>
+            <path d="M276 68 L288 84 L276 98" fill="none" stroke="#292524" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M188 106 L230 96 L224 136 L196 138 Z" fill="#0a080a"/>
+            <path d="M292 106 L250 96 L256 136 L284 138 Z" fill="#0a080a"/>
+            <circle cx="210" cy="117" r="17" fill="#dc2626" opacity=".28"/>
+            <circle cx="270" cy="117" r="17" fill="#dc2626" opacity=".28"/>
+            <circle class="devil-eye2" cx="210" cy="117" r="11" fill="#ef4444"/>
+            <circle class="devil-eye2" cx="270" cy="117" r="11" fill="#ef4444"/>
+            <circle cx="210" cy="117" r="4.5" fill="#fee2e2"/>
+            <circle cx="270" cy="117" r="4.5" fill="#fee2e2"/>
+            <path d="M184 98 L232 88 M296 98 L248 88" stroke="#292524" stroke-width="7" stroke-linecap="round"/>
+            <path d="M228 158 L252 158 L240 138 Z" fill="#0a080a"/>
+            <path d="M206 194 L274 194" stroke="#292524" stroke-width="4"/>
+            <path d="M220 180 L220 214 M234 180 L234 214 M246 180 L246 214 M260 180 L260 214" stroke="#292524" stroke-width="4"/>
+            <path d="M208 194 L221 194 L214 232 Z M272 194 L259 194 L266 232 Z" fill="#fafaf9" stroke="#292524" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M210.5 210 L218.5 210 L214 232 Z M269.5 210 L261.5 210 L266 232 Z" fill="#b91c1c"/>
+            <path class="blood-drop" d="M214 232 C208 242 207 248 214 252 C221 248 220 242 214 232 Z" fill="#dc2626"/>
+            <path class="blood-drop d2" d="M266 232 C260 242 259 248 266 252 C273 248 272 242 266 232 Z" fill="#dc2626"/>
+          </g>
+        </svg></div>
         <span class="float-note n1">♪</span><span class="float-note n2">♫</span><span class="float-note n3">♪</span>
       </div>
       <p class="now-title" id="nowTitle">Belum ada lagu</p>
@@ -325,11 +536,8 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
         <input type="range" id="volume" min="0" max="100" value="90" aria-label="Volume">
         <button class="mini-btn" id="sleepBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-5.4-5.4c0-1.81 1.05-3.39 2.58-4.14C12.92 3.04 12.46 3 12 3z"/></svg><span id="sleepLabel">Tidur</span></button>
       </div>
-      <div class="color-row"><span>🎨 Tema Airis</span>
-        <button class="dot" data-color="pink" style="background:linear-gradient(135deg,#ff5fa2,#5aa9ff)" aria-label="Tema pink"></button>
-        <button class="dot" data-color="blue" style="background:linear-gradient(135deg,#5aa9ff,#7c6cff)" aria-label="Tema biru"></button>
-        <button class="dot" data-color="purple" style="background:linear-gradient(135deg,#b15cff,#ff5fa2)" aria-label="Tema ungu"></button>
-        <button class="dot" data-color="mint" style="background:linear-gradient(135deg,#2fd4a7,#5aa9ff)" aria-label="Tema mint"></button>
+      <div class="color-row">
+        <button class="theme-open" id="themeOpenBtn">🎨 <span id="themeBtnLabel">Tema Airis</span></button>
       </div>
     </section>
 
@@ -346,7 +554,8 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
       </div>
       <ul id="list"></ul>
       <div class="empty" id="empty">
-        <svg aria-hidden="true"><use href="#airisMascot"/></svg>
+        <svg class="mascot-airis" aria-hidden="true"><use href="#airisMascot"/></svg>
+        <svg class="mascot-devil" aria-hidden="true"><use href="#devilMascot"/></svg>
         <b>Pilih folder musikmu</b>
         <p>Nada hanya membaca folder yang kamu pilih,<br>tidak mengakses penyimpanan lain.</p>
         <button class="empty-scan" id="emptyScanBtn">📁 Pilih Folder Musik</button>
@@ -375,6 +584,26 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
 <input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple hidden>
 <input type="file" id="folderInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" webkitdirectory hidden>
 <audio id="audio" preload="metadata"></audio>
+<div class="theme-backdrop" id="themeBackdrop"></div>
+<div class="theme-sheet" id="themeSheet" role="dialog" aria-label="Pilih tema">
+  <h3>🎨 Pilih Tema</h3>
+  <p>Ketuk tema, tampilan langsung berubah di semua menu.</p>
+  <div class="theme-grid">
+    <button class="theme-opt opt-airis" id="optAiris"><span class="check">✓</span>
+      <svg aria-hidden="true"><use href="#airisMascot"/></svg>
+      Airis Kawaii<small>Pastel lembut bersama Airis-chan</small></button>
+    <button class="theme-opt opt-devil" id="optDevil"><span class="check">✓</span>
+      <svg aria-hidden="true"><use href="#devilMascot"/></svg>
+      Black Devil<small>Gelap, gagah &amp; menakutkan 🦇</small></button>
+  </div>
+  <div class="theme-colors"><span>Warna Airis:</span>
+    <button class="dot" data-color="pink" style="background:linear-gradient(135deg,#ff5fa2,#5aa9ff)" aria-label="Tema pink"></button>
+    <button class="dot" data-color="blue" style="background:linear-gradient(135deg,#5aa9ff,#7c6cff)" aria-label="Tema biru"></button>
+    <button class="dot" data-color="purple" style="background:linear-gradient(135deg,#b15cff,#ff5fa2)" aria-label="Tema ungu"></button>
+    <button class="dot" data-color="mint" style="background:linear-gradient(135deg,#2fd4a7,#5aa9ff)" aria-label="Tema mint"></button>
+  </div>
+  <button class="theme-close" id="themeCloseBtn">Tutup</button>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -392,13 +621,13 @@ const ICON={
 };
 let tracks=[],currentId=null,shuffle=false,repeat=0,favOnly=false,query="",sleepMin=0,sleepTimer=null,seeking=false;
 let nativePlaying=false,nativeDuration=0,errorStreak=0;
-let albumMode=false,selectedAlbum=null,currentColor="pink";
+let albumMode=false,selectedAlbum=null,currentColor="pink",currentSkin="airis";
 const stats=JSON.parse(localStorage.getItem("nada-stats")||'{"plays":{},"totalPlays":0,"seconds":0}');
 function saveStats(){localStorage.setItem("nada-stats",JSON.stringify(stats));}
 const prefs=JSON.parse(localStorage.getItem("nada-prefs")||"{}");
 const favKeys=new Set(prefs.favs||[]);
 function savePrefs(){localStorage.setItem("nada-prefs",JSON.stringify({
-  theme:document.documentElement.dataset.theme,volume:audio.volume,shuffle,repeat,color:currentColor,favs:[...favKeys]}));}
+  theme:document.documentElement.dataset.theme,volume:audio.volume,shuffle,repeat,color:currentColor,skin:currentSkin,favs:[...favKeys]}));}
 let toastT;
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
   clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),2400);}
@@ -499,7 +728,7 @@ setInterval(()=>{
 function notifyNative(){
   if(window.AndroidBridge&&AndroidBridge.updatePlayback){
     const t=current();
-    AndroidBridge.updatePlayback(t?t.title:"Nada♪",t?t.artist:"Bersama Airis-chan",
+    AndroidBridge.updatePlayback(t?t.title:"Nada♪",t?t.artist:(currentSkin==="devil"?"Bersama Black Devil":"Bersama Airis-chan"),
       isPlaying());
   }
 }
@@ -804,9 +1033,58 @@ function applyColorTheme(name){
     el.classList.toggle("on",el.dataset.color===currentColor));
 }
 document.querySelectorAll(".dot").forEach(el=>{
-  el.onclick=()=>{applyColorTheme(el.dataset.color);savePrefs();
-    toast("Tema Airis diganti 🎨");};
+  el.onclick=()=>{applyColorTheme(el.dataset.color);
+    if(currentSkin!=="airis")applySkin("airis");
+    savePrefs();notifyNative();toast("Tema Airis diganti 🎨");};
 });
+
+/* ===== Tema Airis Kawaii / Black Devil ===== */
+function applySkin(skin){
+  currentSkin=skin==="devil"?"devil":"airis";
+  document.documentElement.dataset.skin=currentSkin;
+  if(window.AndroidBridge&&AndroidBridge.getStatusBarHeight)
+    document.documentElement.style.setProperty("--statusbar",
+      AndroidBridge.getStatusBarHeight()+"px");
+  const root=document.documentElement.style;
+  if(currentSkin==="devil"){
+    root.setProperty("--bg","#050505");root.setProperty("--card","#140e11");
+    root.setProperty("--card2","#211016");root.setProperty("--text","#f5f0f0");
+    root.setProperty("--muted","#b8a6ab");root.setProperty("--line","#4a1218");
+    root.setProperty("--accent","#e11d2e");root.setProperty("--accent2","#7f1d1d");
+    root.setProperty("--shadow","0 18px 45px rgba(0,0,0,.75)");
+    $("subtitle").textContent="Bersama Black Devil · gelap & gagah";
+    $("themeBtnLabel").textContent="Tema Black Devil";
+    document.querySelector('meta[name="theme-color"]').content="#0a0507";
+  }else{
+    ["--bg","--card","--card2","--text","--muted","--line","--shadow"]
+      .forEach(v=>root.removeProperty(v));
+    applyColorTheme(currentColor);
+    $("subtitle").textContent="Bersama Airis-chan · ringan & offline";
+    $("themeBtnLabel").textContent="Tema Airis";
+    document.querySelector('meta[name="theme-color"]').content=
+      document.documentElement.dataset.theme==="dark"?"#1a1226":"#ff5fa2";
+  }
+  $("optAiris").classList.toggle("on",currentSkin==="airis");
+  $("optDevil").classList.toggle("on",currentSkin==="devil");
+  if(window.AndroidBridge&&AndroidBridge.setSkin)AndroidBridge.setSkin(currentSkin);
+}
+function setSkin(skin){
+  applySkin(skin);savePrefs();notifyNative();
+  toast(currentSkin==="devil"?"Tema Black Devil aktif 🦇":"Tema Airis Kawaii aktif 🌸");
+}
+function openThemeSheet(){
+  $("themeSheet").classList.add("show");
+  $("themeBackdrop").classList.add("show");
+}
+function closeThemeSheet(){
+  $("themeSheet").classList.remove("show");
+  $("themeBackdrop").classList.remove("show");
+}
+$("themeOpenBtn").onclick=openThemeSheet;
+$("themeCloseBtn").onclick=closeThemeSheet;
+$("themeBackdrop").onclick=closeThemeSheet;
+$("optAiris").onclick=()=>setSkin("airis");
+$("optDevil").onclick=()=>setSkin("devil");
 function fmtTotalTime(sec){
   sec=Math.floor(sec);
   if(sec<60)return sec+" dtk";
@@ -856,6 +1134,7 @@ $("navStats").onclick=()=>showView("stats");
 /* init from prefs */
 applyTheme(prefs.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
 applyColorTheme(prefs.color||"pink");
+applySkin(prefs.skin||"airis");
 audio.volume=(prefs.volume!=null?prefs.volume:0.9);
 $("volume").value=Math.round(audio.volume*100);
 shuffle=!!prefs.shuffle;$("shuffleBtn").classList.toggle("on",shuffle);
