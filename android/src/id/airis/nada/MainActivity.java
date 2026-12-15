@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
@@ -19,6 +20,7 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -33,11 +35,13 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -57,6 +61,29 @@ public class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private ValueCallback<Uri[]> fileCallback;
     private boolean pageReady = false;
+
+    // Cover lagu saat ini (tema Cover Vibes) untuk notifikasi/widget.
+    private static volatile Bitmap currentCoverBitmap = null;
+    private static volatile String currentCoverUri = null;
+    // Cache cover per URI: data URL kecil untuk WebView ("" = tidak ada).
+    private static final LinkedHashMap<String, String> coverCache =
+            new LinkedHashMap<String, String>(32, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(
+                        Map.Entry<String, String> eldest) {
+                    return size() > 24;
+                }
+            };
+    private static final LinkedHashMap<String, Bitmap> coverBitmapCache =
+            new LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(
+                        Map.Entry<String, Bitmap> eldest) {
+                    return size() > 12;
+                }
+            };
+
+    public static Bitmap coverBitmap() {
+        return currentCoverBitmap;
+    }
 
     /** Dipanggil dari notifikasi / tombol headset untuk mengendalikan pemutar. */
     public static void control(final String action) {
@@ -86,7 +113,7 @@ public class MainActivity extends Activity {
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor(
                 "devil".equals(prefs().getString("skin", "airis"))
-                        ? "#050505" : "#FFF0F6"));
+                        ? "#050505" : "#FFF0F6")); // cover: pastel netral
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -177,10 +204,13 @@ public class MainActivity extends Activity {
     // sebesar tinggi status bar agar header tidak tertutup.
     private void applyStatusBar(String skin) {
         boolean devil = "devil".equals(skin);
+        boolean cover = "cover".equals(skin);
         getWindow().addFlags(
                 android.view.WindowManager.LayoutParams
                         .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        getWindow().setStatusBarColor(devil
+        // Cover Vibes: transparan, warna/ikon menyusul dari palet cover
+        // lewat setCoverStatusBar setelah warna dominan dihitung.
+        getWindow().setStatusBarColor(devil || cover
                 ? Color.TRANSPARENT : Color.parseColor("#FFD6E8"));
         getWindow().setNavigationBarColor(Color.parseColor(
                 devil ? "#050505" : "#FFF0F6"));
@@ -237,7 +267,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setSkin(final String skin) {
             // Tema dari WebView disimpan native agar notifikasi/widget ikut berubah.
-            final String value = "devil".equals(skin) ? "devil" : "airis";
+            final String value = "devil".equals(skin) ? "devil"
+                    : "cover".equals(skin) ? "cover" : "airis";
             prefs().edit().putString("skin", value).apply();
             runOnUiThread(new Runnable() {
                 @Override public void run() {
@@ -248,13 +279,108 @@ public class MainActivity extends Activity {
                             p.getString("widget_artist",
                                     "devil".equals(value)
                                             ? "Bersama Black Devil"
-                                            : "Bersama Airis-chan"),
+                                            : "cover".equals(value)
+                                                    ? "Bersama Cover Vibes"
+                                                    : "Bersama Airis-chan"),
                             p.getBoolean("widget_playing", false),
                             "devil".equals(value)
                                     ? R.drawable.devil_frame1
                                     : R.drawable.airis_frame1);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void setCoverStatusBar(final String hexColor,
+                final boolean darkBackground) {
+            // Status bar mengikuti warna cover: transparan di atas
+            // gradasi latar, ikon terang di latar gelap dan sebaliknya.
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        getWindow().setStatusBarColor(Color.TRANSPARENT);
+                        getWindow().setNavigationBarColor(
+                                Color.parseColor(hexColor));
+                        int flags = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+                        if (!darkBackground) {
+                            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                        }
+                        getWindow().getDecorView()
+                                .setSystemUiVisibility(flags);
+                        if (webView != null) {
+                            webView.setBackgroundColor(
+                                    Color.parseColor(hexColor));
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestCover(final String uri, final String key) {
+            // Baca cover tertanam di latar belakang, kirim gambar kecil
+            // (JPEG maks 320px, base64) ke WebView; hasil di-cache.
+            if (uri == null) return;
+            synchronized (coverCache) {
+                if (coverCache.containsKey(uri)) {
+                    String cached = coverCache.get(uri);
+                    Bitmap bitmap = coverBitmapCache.get(uri);
+                    if (uri.equals(currentUri)) {
+                        currentCoverBitmap = bitmap;
+                        currentCoverUri = bitmap != null ? uri : null;
+                    }
+                    evalJs("window.__nadaCover && window.__nadaCover("
+                            + JSONObject.quote(key == null ? "" : key) + ","
+                            + JSONObject.quote(uri) + ","
+                            + JSONObject.quote(cached == null ? "" : cached)
+                            + ")");
+                    return;
+                }
+            }
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    Bitmap bitmap = CoverExtractor.extract(
+                            MainActivity.this, uri);
+                    String dataUrl = "";
+                    if (bitmap != null) {
+                        try {
+                            ByteArrayOutputStream out =
+                                    new ByteArrayOutputStream();
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out);
+                            dataUrl = "data:image/jpeg;base64,"
+                                    + Base64.encodeToString(
+                                            out.toByteArray(), Base64.NO_WRAP);
+                        } catch (Throwable ignored) {
+                            dataUrl = "";
+                        }
+                    }
+                    synchronized (coverCache) {
+                        coverCache.put(uri, dataUrl);
+                        if (bitmap != null) coverBitmapCache.put(uri, bitmap);
+                    }
+                    if (uri.equals(currentUri)) {
+                        currentCoverBitmap = bitmap;
+                        currentCoverUri = bitmap != null ? uri : null;
+                        // Segarkan notifikasi/widget dengan album art
+                        // (atau bersihkan cover lagu sebelumnya).
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (webView != null) {
+                                    webView.evaluateJavascript(
+                                            "window.__nadaRefreshNative"
+                                                    + " && window.__nadaRefreshNative()",
+                                            null);
+                                }
+                            }
+                        });
+                    }
+                    evalJs("window.__nadaCover && window.__nadaCover("
+                            + JSONObject.quote(key == null ? "" : key) + ","
+                            + JSONObject.quote(uri) + ","
+                            + JSONObject.quote(dataUrl) + ")");
+                }
+            }).start();
         }
 
         @JavascriptInterface
@@ -268,6 +394,10 @@ public class MainActivity extends Activity {
                 @Override public void run() {
                     playGeneration++;
                     currentUri = uri;
+                    if (!uri.equals(currentCoverUri)) {
+                        currentCoverBitmap = null;
+                        currentCoverUri = null;
+                    }
                     pendingAutoplay = autoplay;
                     startPlayback(playGeneration, uri, autoplay, 0);
                 }
