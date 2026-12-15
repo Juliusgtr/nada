@@ -17,6 +17,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **218 KB**, dengan t
 ## Fitur
 
 - Playlist dengan pencarian, favorit ♥, dan pengelompokan album
+- Acak, ulang (mati/semua/satu), dan geser posisi lagu
 - Timer tidur 15/30/60 menit
 - Tema terang/gelap dan 4 tema warna (pink, biru, ungu, mint)
 - **Tema Black Devil** 🦇 tengkorak bersayap kelelawar besar keluar lingkaran, sayap mengepak, mata merah berkedip, taring berdarah, hujan darah, kelelawar beterbangan, status bar gelap — notifikasi dan widget ikut tema
