@@ -1,0 +1,8 @@
+*.keystore
+*.jks
+*.apk
+*.idsig
+build/
+*.class
+*.dex
+gofile-airis.json
