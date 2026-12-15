@@ -29,7 +29,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **226 KB**, dengan t
 
 ## Cara instal
 
-1. Unduh `Nada.apk` dari halaman **Releases** repositori ini, atau dari Gofile: https://gofile.io/d/TYbrkKce
+1. Unduh `Nada-vX.Y.apk` (nama file mencantumkan versi, contoh `Nada-v1.20.apk`) dari halaman **Releases** repositori ini, atau dari Gofile: https://gofile.io/d/TYbrkKce
 2. Ketuk file APK untuk menginstal.
 3. Bila muncul peringatan Play Protect (wajar untuk aplikasi di luar Play Store), ketuk **Detail selengkapnya > Tetap instal**. Jangan matikan Play Protect.
 4. Buka Nada, masuk menu **Playlist**, ketuk **📁 Pilih Folder Musik**, lalu pilih folder yang berisi lagu-lagumu.
