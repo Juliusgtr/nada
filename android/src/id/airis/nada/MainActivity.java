@@ -77,15 +77,16 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         instance = this;
 
-        getWindow().setStatusBarColor(Color.parseColor("#FFD6E8"));
-        getWindow().setNavigationBarColor(Color.parseColor("#FFF0F6"));
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        // Status bar mengikuti tema tersimpan sejak awal (tanpa kedip pink).
+        applyStatusBar(prefs().getString("skin", "airis"));
 
         requestNeededPermissions();
         startPlaybackService();
 
         webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor(
+                "devil".equals(prefs().getString("skin", "airis"))
+                        ? "#050505" : "#FFF0F6"));
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -170,6 +171,38 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/index.html");
     }
 
+    // Status bar: Black Devil transparan gelap ikon terang (hujan darah
+    // WebView terlihat di belakang jam), Airis Kawaii pink ikon gelap.
+    // Konten digambar di belakang status bar; halaman memberi padding atas
+    // sebesar tinggi status bar agar header tidak tertutup.
+    private void applyStatusBar(String skin) {
+        boolean devil = "devil".equals(skin);
+        getWindow().addFlags(
+                android.view.WindowManager.LayoutParams
+                        .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        getWindow().setStatusBarColor(devil
+                ? Color.TRANSPARENT : Color.parseColor("#FFD6E8"));
+        getWindow().setNavigationBarColor(Color.parseColor(
+                devil ? "#050505" : "#FFF0F6"));
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        if (!devil) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (webView != null) {
+            webView.setBackgroundColor(Color.parseColor(
+                    devil ? "#050505" : "#FFF0F6"));
+        }
+    }
+
+    private int statusBarHeightDp() {
+        int id = getResources().getIdentifier(
+                "status_bar_height", "dimen", "android");
+        if (id <= 0) return 24;
+        int px = getResources().getDimensionPixelSize(id);
+        float density = getResources().getDisplayMetrics().density;
+        return Math.round(px / density);
+    }
+
     // ---------- izin ----------
     // Nada tidak meminta izin penyimpanan sama sekali. Musik hanya dibaca
     // dari folder spesifik yang dipilih pengguna (izin folder Android).
@@ -199,6 +232,34 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception ignored) {
             }
+        }
+
+        @JavascriptInterface
+        public void setSkin(final String skin) {
+            // Tema dari WebView disimpan native agar notifikasi/widget ikut berubah.
+            final String value = "devil".equals(skin) ? "devil" : "airis";
+            prefs().edit().putString("skin", value).apply();
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    applyStatusBar(value);
+                    android.content.SharedPreferences p = prefs();
+                    NadaWidget.updateAll(MainActivity.this,
+                            p.getString("widget_title", "Nada♪"),
+                            p.getString("widget_artist",
+                                    "devil".equals(value)
+                                            ? "Bersama Black Devil"
+                                            : "Bersama Airis-chan"),
+                            p.getBoolean("widget_playing", false),
+                            "devil".equals(value)
+                                    ? R.drawable.devil_frame1
+                                    : R.drawable.airis_frame1);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public int getStatusBarHeight() {
+            return statusBarHeightDp();
         }
 
         @JavascriptInterface
