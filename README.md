@@ -1,6 +1,6 @@
 # Nada♪ — Pemutar Musik Ringan Airis-chan
 
-Pemutar musik lokal untuk Android yang sangat ringan, hanya **185 KB**, dengan tampilan pastel anime Airis-chan.
+Pemutar musik lokal untuk Android yang sangat ringan, hanya **218 KB**, dengan tampilan pastel anime Airis-chan.
 
 - **Android 7.0 ke atas**, HP 32-bit maupun 64-bit bisa
 - Musik hanya dibaca dari **folder yang kamu pilih sendiri** — tanpa izin akses semua file
@@ -9,9 +9,9 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **185 KB**, dengan t
 
 ## Tampilan
 
-| Pemutar | Playlist Album | Statistik |
-|---|---|---|
-| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) | ![Statistik Dengar Nada](docs/screenshots/statistik.jpg) |
+| Pemutar | Playlist Album | Statistik | Black Devil |
+|---|---|---|---|
+| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) | ![Statistik Dengar Nada](docs/screenshots/statistik.jpg) | ![Tema Black Devil Nada](docs/screenshots/black-devil.jpg) |
 
 
 ## Fitur
@@ -20,6 +20,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **185 KB**, dengan t
 - Acak, ulang (mati/semua/satu), geser posisi lagu, atur volume
 - Timer tidur 15/30/60 menit
 - Tema terang/gelap dan 4 tema warna (pink, biru, ungu, mint)
+- **Tema Black Devil** 🦇 tengkorak bersayap kelelawar besar keluar lingkaran, sayap mengepak, mata merah berkedip, taring berdarah, hujan darah, kelelawar beterbangan, status bar gelap — notifikasi dan widget ikut tema
 - Notifikasi pemutaran beranimasi Airis-chan dan widget layar utama
 - Statistik dengar dan lencana
 - Menu utama terkunci rapi, playlist bisa di-scroll, tampilan pas di layar pendek maupun panjang
