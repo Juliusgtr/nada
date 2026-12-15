@@ -6,6 +6,14 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **185 KB**, dengan t
 - Musik hanya dibaca dari **folder yang kamu pilih sendiri** — tanpa izin akses semua file
 - Tanpa iklan, tanpa akun, berfungsi penuh tanpa internet
 
+
+## Tampilan
+
+| Pemutar | Playlist Album |
+|---|---|
+| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) |
+
+
 ## Fitur
 
 - Playlist dengan pencarian, favorit ♥, dan pengelompokan album
