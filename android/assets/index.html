@@ -100,10 +100,8 @@
   .play{width:70px;height:70px;border-radius:50%;border:0;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 14px 30px rgba(255,95,162,.45);margin:0 6px}
   .play svg{width:30px;height:30px}
   .play:active{transform:scale(.95)}
-  .sub-controls{display:flex;align-items:center;gap:10px;margin-top:18px;color:var(--muted)}
-  .sub-controls svg{width:19px;height:19px;flex:none}
-  .sub-controls input{flex:1}
-  .mini-btn{border:1px solid var(--line);background:var(--card2);color:var(--muted);border-radius:99px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;flex:none;display:flex;align-items:center;gap:6px}
+  .sub-controls{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:18px;color:var(--muted);flex-wrap:wrap}
+  .mini-btn{border:1px solid var(--line);background:var(--card2);color:var(--muted);border-radius:99px;padding:9px 16px;font-size:13.5px;font-weight:800;cursor:pointer;flex:none;display:flex;align-items:center;gap:6px;font-family:inherit}
   .mini-btn svg{width:15px;height:15px}
   .mini-btn.on{color:var(--accent);border-color:var(--accent)}
   .library{padding:20px}
@@ -142,7 +140,6 @@
   .empty p{margin:0;font-size:13.5px;line-height:1.55}
   .lib-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
   .clear{border:0;background:transparent;color:#ff4d6d;font-weight:700;cursor:pointer;font-size:13px;padding:6px}
-  .color-row{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px;color:var(--muted);font-size:13px;font-weight:700}
   .dot{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.18);cursor:pointer;padding:0}
   .dot.on{outline:3px solid var(--accent);outline-offset:2px}
   .stats{padding:20px}
@@ -203,7 +200,7 @@ label{margin:8px 0 4px!important}
   .controls{margin-top:6px}.ctl{width:42px;height:42px}
   .play{width:58px;height:58px}.play svg{width:25px;height:25px}
   .sub-controls{margin-top:8px}
-  .color-row{margin-top:8px;gap:9px}.dot{width:24px;height:24px}
+  .dot{width:24px;height:24px}
   .bottom-nav{bottom:calc(8px + env(safe-area-inset-bottom));padding:6px}
   .bottom-nav button{padding:10px 6px!important;font-size:14px}
 }
@@ -532,11 +529,7 @@ html[data-skin="devil"] .blood-rain{display:block}
         <button class="ctl" id="repeatBtn" aria-label="Ulangi"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg><span class="badge" id="repeatBadge">1</span></button>
       </div>
       <div class="sub-controls">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
-        <input type="range" id="volume" min="0" max="100" value="90" aria-label="Volume">
         <button class="mini-btn" id="sleepBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-5.4-5.4c0-1.81 1.05-3.39 2.58-4.14C12.92 3.04 12.46 3 12 3z"/></svg><span id="sleepLabel">Tidur</span></button>
-      </div>
-      <div class="color-row">
         <button class="theme-open" id="themeOpenBtn">🎨 <span id="themeBtnLabel">Tema Airis</span></button>
       </div>
     </section>
@@ -627,7 +620,7 @@ function saveStats(){localStorage.setItem("nada-stats",JSON.stringify(stats));}
 const prefs=JSON.parse(localStorage.getItem("nada-prefs")||"{}");
 const favKeys=new Set(prefs.favs||[]);
 function savePrefs(){localStorage.setItem("nada-prefs",JSON.stringify({
-  theme:document.documentElement.dataset.theme,volume:audio.volume,shuffle,repeat,color:currentColor,skin:currentSkin,favs:[...favKeys]}));}
+  theme:document.documentElement.dataset.theme,shuffle,repeat,color:currentColor,skin:currentSkin,favs:[...favKeys]}));}
 let toastT;
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
   clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),2400);}
@@ -946,10 +939,6 @@ seek.addEventListener("change",()=>{
     else audio.currentTime=seek.value/1000*d;
   }
   seeking=false;});
-$("volume").addEventListener("input",e=>{audio.volume=e.target.value/100;
-  if(window.AndroidBridge&&AndroidBridge.setNativeVolume)AndroidBridge.setNativeVolume(audio.volume);
-  savePrefs();});
-
 function pickMusicFolder(){
   if(window.AndroidBridge&&AndroidBridge.pickFolder)AndroidBridge.pickFolder();
   else toast("Pilih folder hanya tersedia di aplikasi APK");
@@ -1135,8 +1124,8 @@ $("navStats").onclick=()=>showView("stats");
 applyTheme(prefs.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
 applyColorTheme(prefs.color||"pink");
 applySkin(prefs.skin||"airis");
-audio.volume=(prefs.volume!=null?prefs.volume:0.9);
-$("volume").value=Math.round(audio.volume*100);
+audio.volume=1;
+if(window.AndroidBridge&&AndroidBridge.setNativeVolume)AndroidBridge.setNativeVolume(1);
 shuffle=!!prefs.shuffle;$("shuffleBtn").classList.toggle("on",shuffle);
 repeat=prefs.repeat||0;
 $("repeatBtn").classList.toggle("on",repeat>0);
