@@ -1,6 +1,6 @@
 # Nada♪ — Pemutar Musik Ringan Airis-chan
 
-Pemutar musik lokal untuk Android yang sangat ringan, hanya **218 KB**, dengan tampilan pastel anime Airis-chan.
+Pemutar musik lokal untuk Android yang sangat ringan, hanya **226 KB**, dengan tampilan pastel anime Airis-chan.
 
 - **Android 7.0 ke atas**, HP 32-bit maupun 64-bit bisa
 - Musik hanya dibaca dari **folder yang kamu pilih sendiri** — tanpa izin akses semua file
@@ -21,6 +21,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **218 KB**, dengan t
 - Timer tidur 15/30/60 menit
 - Tema terang/gelap dan 4 tema warna (pink, biru, ungu, mint)
 - **Tema Black Devil** 🦇 tengkorak bersayap kelelawar besar keluar lingkaran, sayap mengepak, mata merah berkedip, taring berdarah, hujan darah, kelelawar beterbangan, status bar gelap — notifikasi dan widget ikut tema
+- **Tema Cover Vibes** 💿 warna pemutar mengikuti cover lagu yang diputar, cover tampil di lingkaran tengah; lagu tanpa cover memakai piringan vinyl hitam berputar
 - Notifikasi pemutaran beranimasi Airis-chan dan widget layar utama
 - Statistik dengar dan lencana
 - Menu utama terkunci rapi, playlist bisa di-scroll, tampilan pas di layar pendek maupun panjang
