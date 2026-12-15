@@ -14,6 +14,9 @@ import android.os.PowerManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.view.View;
@@ -48,6 +51,10 @@ public class MainActivity extends Activity {
     private WebView webView;
     private MediaPlayer player;
     private boolean pendingAutoplay = false;
+    private int playGeneration = 0;
+    private String currentUri = null;
+    private ParcelFileDescriptor openFd = null;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private ValueCallback<Uri[]> fileCallback;
     private boolean pageReady = false;
 
@@ -198,15 +205,10 @@ public class MainActivity extends Activity {
         public void playUri(final String uri, final boolean autoplay) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    try {
-                        ensurePlayer();
-                        pendingAutoplay = autoplay;
-                        player.reset();
-                        player.setDataSource(MainActivity.this, Uri.parse(uri));
-                        player.prepareAsync();
-                    } catch (Exception e) {
-                        evalJs("window.__nadaNativeError && window.__nadaNativeError()");
-                    }
+                    playGeneration++;
+                    currentUri = uri;
+                    pendingAutoplay = autoplay;
+                    startPlayback(playGeneration, uri, autoplay, 0);
                 }
             });
         }
@@ -246,6 +248,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     try {
+                        playGeneration++;
                         if (player != null) { player.stop(); player.reset(); }
                     } catch (Exception ignored) {}
                 }
@@ -327,32 +330,85 @@ public class MainActivity extends Activity {
     }
 
     // ---------- pemutar native (MediaPlayer) ----------
-    private void ensurePlayer() {
-        if (player != null) return;
-        player = new MediaPlayer();
-        player.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build());
-        player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-        player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-            @Override public void onPrepared(MediaPlayer mp) {
-                if (pendingAutoplay) mp.start();
-                evalJs("window.__nadaNativePrepared && window.__nadaNativePrepared("
-                        + mp.getDuration() + "," + mp.isPlaying() + ")");
+    private void closeFd() {
+        try { if (openFd != null) openFd.close(); } catch (Throwable ignored) {}
+        openFd = null;
+    }
+
+    private void startPlayback(final int generation, final String uri,
+            final boolean autoplay, final int attempt) {
+        try {
+            // Player baru tiap lagu: callback error/siap dari lagu lama
+            // tidak bisa mengganggu lagu yang sedang diminta.
+            if (player != null) {
+                try { player.release(); } catch (Throwable ignored) {}
+                player = null;
             }
-        });
-        player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-            @Override public void onCompletion(MediaPlayer mp) {
-                evalJs("window.__nadaNativeEnded && window.__nadaNativeEnded()");
+            closeFd();
+            final MediaPlayer mp = new MediaPlayer();
+            player = mp;
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
+            mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                @Override public void onPrepared(MediaPlayer p) {
+                    if (generation != playGeneration || p != player) return;
+                    closeFd();
+                    if (autoplay) p.start();
+                    evalJs("window.__nadaNativePrepared && window.__nadaNativePrepared("
+                            + p.getDuration() + "," + p.isPlaying() + ")");
+                }
+            });
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(MediaPlayer p) {
+                    if (generation != playGeneration || p != player) return;
+                    evalJs("window.__nadaNativeEnded && window.__nadaNativeEnded()");
+                }
+            });
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(MediaPlayer p, int what, int extra) {
+                    if (generation != playGeneration || p != player) return true;
+                    handlePlaybackError(generation, uri, autoplay, attempt);
+                    return true;
+                }
+            });
+            // Jalur utama lewat file descriptor SAF, cadangan setDataSource(uri).
+            boolean opened = false;
+            try {
+                openFd = getContentResolver().openFileDescriptor(Uri.parse(uri), "r");
+                if (openFd != null) {
+                    mp.setDataSource(openFd.getFileDescriptor());
+                    opened = true;
+                }
+            } catch (Throwable ignored) {
+                closeFd();
             }
-        });
-        player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-            @Override public boolean onError(MediaPlayer mp, int what, int extra) {
-                evalJs("window.__nadaNativeError && window.__nadaNativeError()");
-                return true;
-            }
-        });
+            if (!opened) mp.setDataSource(this, Uri.parse(uri));
+            mp.prepareAsync();
+        } catch (Throwable e) {
+            handlePlaybackError(generation, uri, autoplay, attempt);
+        }
+    }
+
+    private void handlePlaybackError(final int generation, final String uri,
+            final boolean autoplay, final int attempt) {
+        closeFd();
+        if (generation != playGeneration) return;
+        if (attempt == 0) {
+            // Coba ulang sekali lagu yang sama: error sesaat MediaPlayer/SAF
+            // tidak langsung membuat lagu dilewati.
+            mainHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (generation != playGeneration) return;
+                    if (uri == null || !uri.equals(currentUri)) return;
+                    startPlayback(generation, uri, autoplay, 1);
+                }
+            }, 600);
+        } else {
+            evalJs("window.__nadaNativeError && window.__nadaNativeError()");
+        }
     }
 
     private void evalJs(final String script) {
@@ -430,11 +486,24 @@ public class MainActivity extends Activity {
     }
 
     private boolean isAudio(String name, String mime) {
-        if (mime != null && mime.startsWith("audio/")) return true;
+        // Hanya format yang benar-benar didukung MediaPlayer Android.
+        // opus/ape/wma/alac/dsd/aiff lolos mime audio/* tapi gagal putar,
+        // jadi tidak dimasukkan playlist agar tidak dilewati beruntun.
         String lower = name.toLowerCase();
+        if (lower.endsWith(".opus") || lower.endsWith(".ape")
+                || lower.endsWith(".wma") || lower.endsWith(".alac")
+                || lower.endsWith(".dsd") || lower.endsWith(".dsf")
+                || lower.endsWith(".dff") || lower.endsWith(".aif")
+                || lower.endsWith(".aiff") || lower.endsWith(".wv")) return false;
+        if (mime != null && (mime.contains("opus") || mime.contains("ape")
+                || mime.contains("wma") || mime.contains("alac")
+                || mime.contains("dsd"))) return false;
         return lower.endsWith(".mp3") || lower.endsWith(".m4a")
-                || lower.endsWith(".ogg") || lower.endsWith(".wav")
-                || lower.endsWith(".flac") || lower.endsWith(".aac");
+                || lower.endsWith(".ogg") || lower.endsWith(".oga")
+                || lower.endsWith(".wav") || lower.endsWith(".flac")
+                || lower.endsWith(".aac") || lower.endsWith(".amr")
+                || lower.endsWith(".3gp") || lower.endsWith(".mid")
+                || lower.endsWith(".midi");
     }
 
     // ---------- streaming audio lokal ke WebView (dengan Range/seek) ----------
