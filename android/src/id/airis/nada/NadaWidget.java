@@ -20,11 +20,13 @@ public class NadaWidget extends AppWidgetProvider {
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         SharedPreferences prefs =
                 context.getSharedPreferences("nada", Context.MODE_PRIVATE);
+        boolean devil = "devil".equals(prefs.getString("skin", "airis"));
         updateAll(context,
                 prefs.getString("widget_title", "Nada♪"),
-                prefs.getString("widget_artist", "Bersama Airis-chan"),
+                prefs.getString("widget_artist",
+                        devil ? "Bersama Black Devil" : "Bersama Airis-chan"),
                 prefs.getBoolean("widget_playing", false),
-                R.drawable.airis_frame1);
+                devil ? R.drawable.devil_frame1 : R.drawable.airis_frame1);
     }
 
     @Override
@@ -47,8 +49,20 @@ public class NadaWidget extends AppWidgetProvider {
                 new ComponentName(context, NadaWidget.class));
         if (ids.length == 0) return;
 
+        boolean devil = "devil".equals(context
+                .getSharedPreferences("nada", Context.MODE_PRIVATE)
+                .getString("skin", "airis"));
         RemoteViews views = new RemoteViews(context.getPackageName(),
                 R.layout.widget_airis);
+        views.setInt(R.id.widget_root, "setBackgroundResource",
+                devil ? R.drawable.notification_bg_devil
+                        : R.drawable.notification_bg);
+        views.setTextColor(R.id.widget_title, devil ? 0xFFF5F0F0 : 0xFF3D2C3A);
+        views.setTextColor(R.id.widget_artist, devil ? 0xFFB8A6AB : 0xFFA07D94);
+        int tint = devil ? 0xFFF87171 : 0xFF3D2C3A;
+        views.setInt(R.id.widget_prev, "setColorFilter", tint);
+        views.setInt(R.id.widget_play, "setColorFilter", tint);
+        views.setInt(R.id.widget_next, "setColorFilter", tint);
         views.setImageViewResource(R.id.widget_airis, frameRes);
         views.setTextViewText(R.id.widget_title, title);
         views.setTextViewText(R.id.widget_artist, artist);
