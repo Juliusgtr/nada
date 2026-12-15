@@ -279,19 +279,7 @@ public class MainActivity extends Activity {
                     // yang FC (layar "Terkini" kosong lalu tertutup), jadi
                     // langsung pakai pemilih file lagu yang aman.
                     if (Build.VERSION.SDK_INT < 26) {
-                        try {
-                            Intent fileIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                            fileIntent.addCategory(Intent.CATEGORY_OPENABLE);
-                            fileIntent.setType("audio/*");
-                            fileIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                            fileIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            startActivityForResult(Intent.createChooser(
-                                    fileIntent, "Pilih lagu"), FILE_CHOOSER_REQUEST);
-                        } catch (Throwable ignored) {
-                            Toast.makeText(MainActivity.this,
-                                    "Pemilih file tidak tersedia di HP ini",
-                                    Toast.LENGTH_SHORT).show();
-                        }
+                        openSongFilePicker();
                         return;
                     }
                     try {
@@ -302,22 +290,7 @@ public class MainActivity extends Activity {
                     } catch (Throwable e) {
                         // HP lama (Android 7.1) kadang tidak punya pemilih folder:
                         // cadangan pilih file lagu langsung, jangan sampai FC.
-                        try {
-                            Intent fileIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                            fileIntent.addCategory(Intent.CATEGORY_OPENABLE);
-                            fileIntent.setType("audio/*");
-                            fileIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                            fileIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            startActivityForResult(Intent.createChooser(
-                                    fileIntent, "Pilih lagu"), FILE_CHOOSER_REQUEST);
-                            Toast.makeText(MainActivity.this,
-                                    "Pemilih folder tidak ada, pilih lagu langsung ya",
-                                    Toast.LENGTH_LONG).show();
-                        } catch (Throwable ignored) {
-                            Toast.makeText(MainActivity.this,
-                                    "Pemilih folder tidak tersedia di HP ini",
-                                    Toast.LENGTH_SHORT).show();
-                        }
+                        openSongFilePicker();
                     }
                 }
             });
@@ -326,6 +299,38 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean hasFolder() {
             return prefs().getString("folder_uri", null) != null;
+        }
+    }
+
+
+    // Pemilih file lagu: buka langsung tanpa layar pilihan aplikasi
+    // (createChooser membingungkan pengguna HP lama). Chooser hanya
+    // cadangan bila pemilih sistem tidak bisa dibuka langsung.
+    private void openSongFilePicker() {
+        Intent fileIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        fileIntent.addCategory(Intent.CATEGORY_OPENABLE);
+        fileIntent.setType("audio/*");
+        fileIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        fileIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(fileIntent, FILE_CHOOSER_REQUEST);
+            Toast.makeText(this,
+                    "Pilih lagu-lagumu, bisa banyak sekaligus ya",
+                    Toast.LENGTH_LONG).show();
+            return;
+        } catch (Throwable directFailed) {
+            // lanjut ke cadangan di bawah
+        }
+        try {
+            startActivityForResult(Intent.createChooser(
+                    fileIntent, "Pilih lagu"), FILE_CHOOSER_REQUEST);
+            Toast.makeText(this,
+                    "Pilih lagu-lagumu, bisa banyak sekaligus ya",
+                    Toast.LENGTH_LONG).show();
+        } catch (Throwable ignored) {
+            Toast.makeText(this,
+                    "Pemilih file tidak tersedia di HP ini",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -486,25 +491,19 @@ public class MainActivity extends Activity {
     }
 
     private boolean isAudio(String name, String mime) {
-        // Hanya format yang benar-benar didukung MediaPlayer Android.
-        // opus/ape/wma/alac/dsd/aiff lolos mime audio/* tapi gagal putar,
-        // jadi tidak dimasukkan playlist agar tidak dilewati beruntun.
+        // Terima semua audio yang dikenali Android; format langka yang gagal
+        // putar ditangani coba-ulang + pesan, bukan dikeluarkan dari playlist
+        // (daftar putih ekstensi membuat lagu hilang di sebagian HP).
+        if (mime != null && mime.startsWith("audio/")) return true;
         String lower = name.toLowerCase();
-        if (lower.endsWith(".opus") || lower.endsWith(".ape")
-                || lower.endsWith(".wma") || lower.endsWith(".alac")
-                || lower.endsWith(".dsd") || lower.endsWith(".dsf")
-                || lower.endsWith(".dff") || lower.endsWith(".aif")
-                || lower.endsWith(".aiff") || lower.endsWith(".wv")) return false;
-        if (mime != null && (mime.contains("opus") || mime.contains("ape")
-                || mime.contains("wma") || mime.contains("alac")
-                || mime.contains("dsd"))) return false;
         return lower.endsWith(".mp3") || lower.endsWith(".m4a")
                 || lower.endsWith(".ogg") || lower.endsWith(".oga")
                 || lower.endsWith(".wav") || lower.endsWith(".flac")
                 || lower.endsWith(".aac") || lower.endsWith(".amr")
                 || lower.endsWith(".3gp") || lower.endsWith(".mid")
-                || lower.endsWith(".midi");
+                || lower.endsWith(".midi") || lower.endsWith(".opus");
     }
+
 
     // ---------- streaming audio lokal ke WebView (dengan Range/seek) ----------
     private WebResourceResponse serveAudio(Uri uri, WebResourceRequest request) {
