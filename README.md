@@ -9,9 +9,9 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **185 KB**, dengan t
 
 ## Tampilan
 
-| Pemutar | Playlist Album |
-|---|---|
-| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) |
+| Pemutar | Playlist Album | Statistik |
+|---|---|---|
+| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) | ![Statistik Dengar Nada](docs/screenshots/statistik.jpg) |
 
 
 ## Fitur
