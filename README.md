@@ -9,9 +9,9 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **218 KB**, dengan t
 
 ## Tampilan
 
-| Pemutar | Playlist Album | Statistik | Black Devil |
-|---|---|---|---|
-| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) | ![Statistik Dengar Nada](docs/screenshots/statistik.jpg) | ![Tema Black Devil Nada](docs/screenshots/black-devil.jpg) |
+| Pemutar | Playlist Album | Statistik | Black Devil | Pilih Tema |
+|---|---|---|---|---|
+| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) | ![Statistik Dengar Nada](docs/screenshots/statistik.jpg) | ![Tema Black Devil Nada](docs/screenshots/black-devil.jpg) | ![Pilih Tema Nada](docs/screenshots/pilih-tema.jpg) |
 
 
 ## Fitur
