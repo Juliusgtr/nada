@@ -217,6 +217,12 @@ label{margin:8px 0 4px!important}
 /* Menu utama terkunci: tidak bisa digeser/scroll */
 html,body{overscroll-behavior:none}
 html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
+[hidden]{display:none!important}
+.card{animation:cardIn .18s ease}
+@keyframes cardIn{from{opacity:0}to{opacity:1}}
+.bottom-nav{width:min(520px,calc(100vw - 24px));gap:6px}
+.bottom-nav button{padding:13px 4px;font-size:14.5px;min-width:0}
+@media(max-width:380px){.bottom-nav button{font-size:13px;padding:12px 2px}}
 #list{overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;max-height:calc(100vh - 440px);max-height:calc(100dvh - 440px);} #list:empty{display:none}
 </style>
 </head>
@@ -293,7 +299,6 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
     <div class="logo"><svg aria-hidden="true"><use href="#airisMascot"/></svg></div>
     <div><h1>Nada<span>♪</span></h1><p>Bersama Airis-chan · ringan &amp; offline</p></div>
     <div class="spacer"></div>
-    <button class="icon-btn" id="statsBtn" aria-label="Statistik dengar"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg></button>
     <button class="icon-btn" id="themeBtn" aria-label="Mode gelap/terang"></button>
   </header>
 
@@ -363,6 +368,7 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
   <nav class="bottom-nav">
     <button id="navPlayer" class="on">🎵 Putar</button>
     <button id="navPlaylist">🎶 Playlist <span id="navCount"></span></button>
+    <button id="navStats">📊 Statistik</button>
   </nav>
 </div>
 
@@ -827,26 +833,25 @@ function renderStats(){
   $("badgeRow").innerHTML=badges.map(b=>
     `<span class="badge-chip ${b.ok?"":"locked"}">${b.icon} ${b.name}</span>`).join("");
 }
-$("statsBtn").onclick=()=>{
-  showView("playlist");
-  const card=$("statsCard");
-  card.hidden=false;
-  renderStats();
-  setTimeout(()=>card.scrollIntoView({behavior:"smooth",block:"nearest"}),60);
-};
 
 function showView(name){
-  $("playerCard").hidden=name!=="player";
-  $("libraryCard").hidden=name!=="playlist";
-  if(name!=="playlist")$("statsCard").hidden=true;
+  // Sembunyikan semua dulu, baru tampilkan satu: tidak ada tumpukan transisi.
+  $("playerCard").hidden=true;
+  $("libraryCard").hidden=true;
+  $("statsCard").hidden=true;
+  if(name==="stats")renderStats();
+  $(name==="player"?"playerCard":name==="playlist"?"libraryCard":"statsCard").hidden=false;
   $("navPlayer").classList.toggle("on",name==="player");
   $("navPlaylist").classList.toggle("on",name==="playlist");
-  document.body.classList.toggle("locked",name==="player");
-  document.documentElement.classList.toggle("locked",name==="player");
+  $("navStats").classList.toggle("on",name==="stats");
+  var locked=name!=="playlist";
+  document.body.classList.toggle("locked",locked);
+  document.documentElement.classList.toggle("locked",locked);
   window.scrollTo(0,0);
 }
 $("navPlayer").onclick=()=>showView("player");
 $("navPlaylist").onclick=()=>showView("playlist");
+$("navStats").onclick=()=>showView("stats");
 
 /* init from prefs */
 applyTheme(prefs.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
