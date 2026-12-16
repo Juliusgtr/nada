@@ -492,6 +492,129 @@ public class MainActivity extends Activity {
             }).start();
         }
 
+
+        @JavascriptInterface
+        public void saveLyricsFile(final String songUri,
+                final String fileName, final String text) {
+            // Simpan lirik online sebagai .lrc di folder lagu yang sama.
+            // Hanya atas ketukan pengguna, hanya bila izin tulis folder
+            // pilihan pengguna tersedia; file lagu/tag tidak pernah diubah.
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    JSONObject out = new JSONObject();
+                    String safeName = fileName == null ? "lagu.lrc"
+                            : fileName.replaceAll("[/\\\\]", "_");
+                    if (!safeName.toLowerCase(java.util.Locale.ROOT)
+                            .endsWith(".lrc")) safeName += ".lrc";
+                    try {
+                        if (text == null || text.trim().isEmpty()) {
+                            throw new IOException(
+                                    "Liriknya kosong, tidak ada yang disimpan");
+                        }
+                        String saved = prefs().getString("folder_uri", null);
+                        if (saved == null || songUri == null) {
+                            out.put("code", "no-folder");
+                            throw new IOException(
+                                    "Folder musik belum dipilih");
+                        }
+                        Uri treeUri = Uri.parse(saved);
+                        if (!hasPersistedWrite(treeUri)) {
+                            out.put("code", "permission");
+                            throw new IOException("Izin tulis folder belum "
+                                    + "ada. Pilih ulang folder musikmu "
+                                    + "lewat tombol Ganti Folder, lalu coba "
+                                    + "simpan lagi");
+                        }
+                        String songId = DocumentsContract.getDocumentId(
+                                Uri.parse(songUri));
+                        int slash = songId.lastIndexOf('/');
+                        String parentId = slash > 0
+                                ? songId.substring(0, slash)
+                                : DocumentsContract.getTreeDocumentId(treeUri);
+                        Uri parentUri = DocumentsContract
+                                .buildDocumentUriUsingTree(treeUri, parentId);
+                        Uri target = null;
+                        Uri childrenUri = DocumentsContract
+                                .buildChildDocumentsUriUsingTree(
+                                        treeUri, parentId);
+                        Cursor cursor = null;
+                        try {
+                            cursor = getContentResolver().query(childrenUri,
+                                    new String[]{
+                                        DocumentsContract.Document
+                                                .COLUMN_DOCUMENT_ID,
+                                        DocumentsContract.Document
+                                                .COLUMN_DISPLAY_NAME},
+                                    null, null, null);
+                            while (cursor != null && cursor.moveToNext()) {
+                                if (safeName.equalsIgnoreCase(
+                                        cursor.getString(1))) {
+                                    target = DocumentsContract
+                                            .buildDocumentUriUsingTree(
+                                                    treeUri,
+                                                    cursor.getString(0));
+                                    break;
+                                }
+                            }
+                        } finally {
+                            if (cursor != null) cursor.close();
+                        }
+                        if (target == null) {
+                            target = DocumentsContract.createDocument(
+                                    getContentResolver(), parentUri,
+                                    "application/octet-stream", safeName);
+                        }
+                        if (target == null) {
+                            throw new IOException(
+                                    "File .lrc tidak bisa dibuat di folder ini");
+                        }
+                        OutputStream os = getContentResolver()
+                                .openOutputStream(target, "wt");
+                        if (os == null) {
+                            throw new IOException(
+                                    "File .lrc tidak bisa ditulis");
+                        }
+                        try {
+                            os.write((text == null ? "" : text)
+                                    .getBytes("UTF-8"));
+                            os.flush();
+                        } finally {
+                            os.close();
+                        }
+                        out.put("ok", true);
+                        out.put("uri", target.toString());
+                        out.put("name", safeName);
+                        out.put("message",
+                                "File " + safeName + " tersimpan ♪");
+                    } catch (Throwable e) {
+                        try {
+                            out.put("ok", false);
+                            out.put("name", safeName);
+                            if (e instanceof SecurityException
+                                    && !out.has("code")) {
+                                out.put("code", "permission");
+                            }
+                            String msg = e.getMessage();
+                            if (e instanceof SecurityException) {
+                                msg = "Izin tulis folder belum ada. "
+                                        + "Pilih ulang folder musikmu "
+                                        + "lewat tombol Ganti Folder, "
+                                        + "lalu coba simpan lagi";
+                            }
+                            out.put("message", msg == null || msg.isEmpty()
+                                    ? "File " + safeName
+                                            + " gagal disimpan"
+                                    : msg);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    evalJs("window.__nadaLyricsSaved && "
+                            + "window.__nadaLyricsSaved("
+                            + JSONObject.quote(out.toString()) + ")");
+                }
+            }).start();
+        }
+
         @JavascriptInterface
         public String getVersionName() {
             // Untuk cek update: versi terpasang dibanding rilis GitHub.
@@ -786,6 +909,7 @@ public class MainActivity extends Activity {
                     try {
                         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                         startActivityForResult(intent, FOLDER_REQUEST);
                     } catch (Throwable e) {
@@ -1038,6 +1162,18 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private boolean hasPersistedWrite(Uri treeUri) {
+        try {
+            for (UriPermission p
+                    : getContentResolver().getPersistedUriPermissions()) {
+                if (p.isWritePermission()
+                        && treeUri.equals(p.getUri())) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     private JSONObject readPlaylistCache(String folderUri) {
         BufferedReader reader = null;
         try {
@@ -1093,6 +1229,7 @@ public class MainActivity extends Activity {
             JSONObject s = songs.optJSONObject(i);
             if (s == null) continue;
             sb.append(s.optString("key")).append('|')
+                    .append(s.optLong("mtime")).append('|')
                     .append(s.optString("name")).append('|')
                     .append(s.optString("album")).append('|')
                     .append(s.optString("lyricUri")).append('|')
@@ -1470,6 +1607,7 @@ public class MainActivity extends Activity {
                 song.put("name", entry.name);
                 if (albumName != null) song.put("album", albumName);
                 song.put("nativeUri", docUri.toString());
+                song.put("mtime", entry.mtime);
                 // File lirik pendamping terbaik di folder yang sama:
                 // .lrc senama menang atas .txt senama.
                 DirEntry bestLyric = null;
@@ -1725,8 +1863,18 @@ public class MainActivity extends Activity {
               try {
                 Uri treeUri = data.getData();
                 try {
-                    getContentResolver().takePersistableUriPermission(treeUri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    // Tulis hanya untuk menyimpan file .lrc atas ketukan
+                    // pengguna; bila provider menolak, baca saja cukup.
+                    try {
+                        getContentResolver().takePersistableUriPermission(
+                                treeUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    } catch (Exception writeDenied) {
+                        getContentResolver().takePersistableUriPermission(
+                                treeUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    }
                 } catch (Exception ignored) {
                 }
                 // Simpan permanen: folder ini dimuat otomatis setiap aplikasi dibuka.
