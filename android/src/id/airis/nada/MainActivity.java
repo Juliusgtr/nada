@@ -126,6 +126,16 @@ public class MainActivity extends Activity {
                 }
             };
 
+    // Cache lirik per lagu (kunci: uri lagu + uri file pendamping),
+    // agar membuka panel lirik berikutnya langsung tampil.
+    private static final LinkedHashMap<String, String> lyricsCache =
+            new LinkedHashMap<String, String>(32, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(
+                        Map.Entry<String, String> eldest) {
+                    return size() > 32;
+                }
+            };
+
     public static Bitmap coverBitmap() {
         return currentCoverBitmap;
     }
@@ -432,6 +442,47 @@ public class MainActivity extends Activity {
         public void prioritizeTag(final String uri) {
             // Lagu yang sedang diputar didahulukan membaca tag-nya.
             if (uri != null) tagPriorityUri = uri;
+        }
+
+        @JavascriptInterface
+        public void requestLyrics(final String key, final String songUri,
+                final String lyricUri, final String lyricExt,
+                final double lyricSize) {
+            // Lirik lagu aktif dibaca di latar belakang: file pendamping
+            // .lrc/.txt senama dulu, lalu lirik tertanam di tag.
+            final String cacheKey = (songUri == null ? "" : songUri)
+                    + "|" + (lyricUri == null ? "" : lyricUri);
+            synchronized (lyricsCache) {
+                String cached = lyricsCache.get(cacheKey);
+                if (cached != null) {
+                    evalJs("window.__nadaLyrics && window.__nadaLyrics("
+                            + JSONObject.quote(cached) + ")");
+                    return;
+                }
+            }
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    LyricsExtractor.Result result = LyricsExtractor.extract(
+                            MainActivity.this, songUri, lyricUri, lyricExt,
+                            (long) lyricSize);
+                    JSONObject out = new JSONObject();
+                    try {
+                        out.put("key", key == null ? "" : key);
+                        out.put("source", result.source);
+                        out.put("text", result.text == null
+                                ? "" : result.text);
+                        out.put("error", result.error == null
+                                ? "" : result.error);
+                    } catch (Throwable ignored) {
+                    }
+                    String json = out.toString();
+                    synchronized (lyricsCache) {
+                        lyricsCache.put(cacheKey, json);
+                    }
+                    evalJs("window.__nadaLyrics && window.__nadaLyrics("
+                            + JSONObject.quote(json) + ")");
+                }
+            }).start();
         }
 
         @JavascriptInterface
@@ -1065,6 +1116,21 @@ public class MainActivity extends Activity {
                 + JSONObject.quote(json) + ")");
     }
 
+    private static final class DirEntry {
+        final String id;
+        final String name;
+        final String mime;
+        final long size;
+        final long mtime;
+        DirEntry(String id, String name, String mime, long size, long mtime) {
+            this.id = id;
+            this.name = name;
+            this.mime = mime;
+            this.size = size;
+            this.mtime = mtime;
+        }
+    }
+
     private void collectSongs(Uri treeUri, String documentId,
             JSONArray array, int depth, String albumName,
             int generation, ArrayList<TagJob> jobs) throws Exception {
@@ -1089,53 +1155,89 @@ public class MainActivity extends Activity {
                     new String[]{projection[0], projection[1], projection[2]},
                     null, null, null);
         }
+        // Tahap 1: kumpulkan isi folder ini dulu, supaya file lirik
+        // pendamping (.lrc/.txt senama) bisa dipasangkan ke lagunya
+        // tanpa ikut masuk playlist.
+        ArrayList<DirEntry> entries = new ArrayList<>();
         try (Cursor cursor = rawCursor) {
             if (cursor == null) return;
             while (cursor.moveToNext()) {
                 String childId = cursor.getString(0);
-                String name = cursor.getString(1);
-                String mime = cursor.getString(2);
                 if (childId == null) continue;
-                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                    collectSongs(treeUri, childId, array, depth + 1, name,
-                            generation, jobs);
-                } else if (name != null && isAudio(name, mime)) {
-                    Uri docUri = DocumentsContract.buildDocumentUriUsingTree(
-                            treeUri, childId);
-                    long size = cursor.getColumnCount() > 3
-                            && !cursor.isNull(3) ? cursor.getLong(3) : -1;
-                    long mtime = cursor.getColumnCount() > 4
-                            && !cursor.isNull(4) ? cursor.getLong(4) : 0;
-                    String key = "doc:" + docUri.toString();
-                    String cacheKey = docUri.toString()
-                            + "|" + size + "|" + mtime;
-                    JSONObject song = new JSONObject();
-                    song.put("key", key);
-                    song.put("name", name);
-                    if (albumName != null) song.put("album", albumName);
-                    song.put("nativeUri", docUri.toString());
-                    // Tag dari cache langsung dikirim; yang belum ada
-                    // dibaca latar belakang setelah playlist tampil.
-                    JSONObject cached;
-                    synchronized (tagLock) {
-                        cached = tagCacheLocked().get(cacheKey);
+                long size = cursor.getColumnCount() > 3
+                        && !cursor.isNull(3) ? cursor.getLong(3) : -1;
+                long mtime = cursor.getColumnCount() > 4
+                        && !cursor.isNull(4) ? cursor.getLong(4) : 0;
+                entries.add(new DirEntry(childId, cursor.getString(1),
+                        cursor.getString(2), size, mtime));
+            }
+        }
+        ArrayList<DirEntry> lyricFiles = new ArrayList<>();
+        for (DirEntry entry : entries) {
+            if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(entry.mime)
+                    && LyricsExtractor.isLyricFile(entry.name)) {
+                lyricFiles.add(entry);
+            }
+        }
+        // Tahap 2: subfolder ditelusuri, lagu dicatat + pendamping liriknya.
+        for (DirEntry entry : entries) {
+            if (array.length() >= 2000) return;
+            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(entry.mime)) {
+                collectSongs(treeUri, entry.id, array, depth + 1, entry.name,
+                        generation, jobs);
+            } else if (entry.name != null && isAudio(entry.name, entry.mime)) {
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri, entry.id);
+                String key = "doc:" + docUri.toString();
+                String cacheKey = docUri.toString()
+                        + "|" + entry.size + "|" + entry.mtime;
+                JSONObject song = new JSONObject();
+                song.put("key", key);
+                song.put("name", entry.name);
+                if (albumName != null) song.put("album", albumName);
+                song.put("nativeUri", docUri.toString());
+                // File lirik pendamping terbaik di folder yang sama:
+                // .lrc senama menang atas .txt senama.
+                DirEntry bestLyric = null;
+                int bestScore = 0;
+                for (DirEntry lyric : lyricFiles) {
+                    int score = LyricsExtractor.matchPriority(
+                            entry.name, lyric.name);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestLyric = lyric;
                     }
-                    if (cached != null) {
-                        String t = cached.optString("t", null);
-                        String a = cached.optString("a", null);
-                        String al = cached.optString("al", null);
-                        if (t != null && !t.isEmpty()) song.put("title", t);
-                        if (a != null && !a.isEmpty()) song.put("artist", a);
-                        if (al != null && !al.isEmpty()) {
-                            song.put("albumTag", al);
-                        }
-                        song.put("tagDone", true);
-                    } else {
-                        jobs.add(new TagJob(generation, key,
-                                docUri.toString(), cacheKey));
-                    }
-                    array.put(song);
                 }
+                if (bestLyric != null) {
+                    Uri lyricUri = DocumentsContract
+                            .buildDocumentUriUsingTree(treeUri, bestLyric.id);
+                    song.put("lyricUri", lyricUri.toString());
+                    song.put("lyricName", bestLyric.name);
+                    song.put("lyricExt",
+                            LyricsExtractor.lyricExt(bestLyric.name));
+                    song.put("lyricSize", bestLyric.size);
+                }
+                // Tag dari cache langsung dikirim; yang belum ada
+                // dibaca latar belakang setelah playlist tampil.
+                JSONObject cached;
+                synchronized (tagLock) {
+                    cached = tagCacheLocked().get(cacheKey);
+                }
+                if (cached != null) {
+                    String t = cached.optString("t", null);
+                    String a = cached.optString("a", null);
+                    String al = cached.optString("al", null);
+                    if (t != null && !t.isEmpty()) song.put("title", t);
+                    if (a != null && !a.isEmpty()) song.put("artist", a);
+                    if (al != null && !al.isEmpty()) {
+                        song.put("albumTag", al);
+                    }
+                    song.put("tagDone", true);
+                } else {
+                    jobs.add(new TagJob(generation, key,
+                            docUri.toString(), cacheKey));
+                }
+                array.put(song);
             }
         }
     }
