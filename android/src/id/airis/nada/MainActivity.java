@@ -2,9 +2,15 @@ package id.airis.nada;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.UriPermission;
 import android.content.ContentUris;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -80,6 +86,7 @@ public class MainActivity extends Activity {
     private int equalizerSession = -1;
     private final int[] eqLevelsDb = {0, 0, 0, 0, 0};
     private String pendingExportJson = null;
+    private volatile String lastPlaybackFailure = null;
 
     // Tag judul/artis/album: dibaca latar belakang bertahap setelah
     // playlist tampil dari nama file, hasil di-cache persisten per
@@ -519,6 +526,103 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getDeviceProfile() {
+            JSONObject o = new JSONObject();
+            try {
+                ActivityManager am = (ActivityManager)
+                        getSystemService(Context.ACTIVITY_SERVICE);
+                ActivityManager.MemoryInfo mi =
+                        new ActivityManager.MemoryInfo();
+                if (am != null) am.getMemoryInfo(mi);
+                o.put("sdk", Build.VERSION.SDK_INT);
+                o.put("totalRamMb", mi.totalMem / (1024L * 1024L));
+                o.put("lowRam", am != null && am.isLowRamDevice());
+            } catch (Throwable ignored) {
+            }
+            return o.toString();
+        }
+
+        @JavascriptInterface
+        public String getDeviceReport(final int songCount,
+                final String theme) {
+            String version = "";
+            try {
+                version = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Throwable ignored) {
+            }
+            String webView = "tidak diketahui";
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    PackageInfo pi = WebView.getCurrentWebViewPackage();
+                    if (pi != null) {
+                        webView = pi.packageName + " " + pi.versionName;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            long ramMb = 0;
+            boolean lowRam = false;
+            try {
+                ActivityManager am = (ActivityManager)
+                        getSystemService(Context.ACTIVITY_SERVICE);
+                ActivityManager.MemoryInfo mi =
+                        new ActivityManager.MemoryInfo();
+                if (am != null) {
+                    am.getMemoryInfo(mi);
+                    ramMb = mi.totalMem / (1024L * 1024L);
+                    lowRam = am.isLowRamDevice();
+                }
+            } catch (Throwable ignored) {
+            }
+            String brand = Build.BRAND == null ? "" : Build.BRAND.trim();
+            String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+            String device = (brand + " " + model).trim();
+            if (device.isEmpty()) device = "tidak diketahui";
+            return "Laporan Nada\n"
+                    + "Versi aplikasi: v" + version + "\n"
+                    + "HP: " + device + "\n"
+                    + "Android: " + Build.VERSION.RELEASE
+                    + " (API " + Build.VERSION.SDK_INT + ")\n"
+                    + "WebView: " + webView + "\n"
+                    + "RAM: " + (ramMb > 0
+                            ? String.format(java.util.Locale.US,
+                                    "%.1f GB", ramMb / 1024.0)
+                            : "tidak diketahui")
+                    + (lowRam ? " (perangkat RAM rendah)" : "") + "\n"
+                    + "Jumlah lagu: " + Math.max(0, songCount) + "\n"
+                    + "Tema aktif: " + (theme == null || theme.isEmpty()
+                            ? "tidak diketahui" : theme);
+        }
+
+        @JavascriptInterface
+        public boolean copyText(final String text) {
+            try {
+                ClipboardManager cm = (ClipboardManager)
+                        getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null) return false;
+                cm.setPrimaryClip(ClipData.newPlainText(
+                        "Laporan Nada", text == null ? "" : text));
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void refreshFolder() {
+            final String saved = prefs().getString("folder_uri", null);
+            if (saved == null) {
+                evalJs("window.__nadaFolderError && "
+                        + "window.__nadaFolderError("
+                        + JSONObject.quote("Belum ada folder musik. "
+                                + "Pilih folder musikmu dulu ya.") + ")");
+                return;
+            }
+            scanFolder(Uri.parse(saved), true);
+        }
+
+        @JavascriptInterface
         public int getStatusBarHeight() {
             return statusBarHeightDp();
         }
@@ -528,6 +632,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     playGeneration++;
+                    lastPlaybackFailure = null;
                     currentUri = uri;
                     if (!uri.equals(currentCoverUri)) {
                         currentCoverBitmap = null;
@@ -841,6 +946,15 @@ public class MainActivity extends Activity {
             mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override public boolean onError(MediaPlayer p, int what, int extra) {
                     if (generation != playGeneration || p != player) return true;
+                    if (extra == MediaPlayer.MEDIA_ERROR_IO) {
+                        lastPlaybackFailure = "file tidak bisa dibaca "
+                                + "(mungkin hilang atau izin folder dicabut)";
+                    } else if (extra == MediaPlayer.MEDIA_ERROR_UNSUPPORTED
+                            || extra == MediaPlayer.MEDIA_ERROR_MALFORMED) {
+                        lastPlaybackFailure = "format file rusak/tidak didukung";
+                    } else if (extra == MediaPlayer.MEDIA_ERROR_TIMED_OUT) {
+                        lastPlaybackFailure = "penyimpanan lambat/tidak merespons";
+                    }
                     handlePlaybackError(generation, uri, autoplay, attempt);
                     return true;
                 }
@@ -853,12 +967,26 @@ public class MainActivity extends Activity {
                     mp.setDataSource(openFd.getFileDescriptor());
                     opened = true;
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable e) {
                 closeFd();
+                if (e instanceof SecurityException) {
+                    lastPlaybackFailure = "izin folder dicabut";
+                } else if (e instanceof java.io.FileNotFoundException) {
+                    lastPlaybackFailure = "file tidak ditemukan "
+                            + "(mungkin terhapus atau SD dilepas)";
+                }
             }
             if (!opened) mp.setDataSource(this, Uri.parse(uri));
             mp.prepareAsync();
         } catch (Throwable e) {
+            if (e instanceof SecurityException) {
+                lastPlaybackFailure = "izin folder dicabut";
+            } else if (e instanceof java.io.FileNotFoundException) {
+                lastPlaybackFailure = "file tidak ditemukan "
+                        + "(mungkin terhapus atau SD dilepas)";
+            } else if (lastPlaybackFailure == null) {
+                lastPlaybackFailure = "file rusak/tidak bisa diputar";
+            }
             handlePlaybackError(generation, uri, autoplay, attempt);
         }
     }
@@ -878,7 +1006,11 @@ public class MainActivity extends Activity {
                 }
             }, 600);
         } else {
-            evalJs("window.__nadaNativeError && window.__nadaNativeError()");
+            String reason = lastPlaybackFailure == null
+                    ? "file rusak/tidak bisa diputar" : lastPlaybackFailure;
+            lastPlaybackFailure = null;
+            evalJs("window.__nadaNativeError && window.__nadaNativeError("
+                    + JSONObject.quote(reason) + ")");
         }
     }
 
@@ -894,33 +1026,168 @@ public class MainActivity extends Activity {
         return getSharedPreferences("nada", MODE_PRIVATE);
     }
 
+    private boolean hasPersistedRead(Uri treeUri) {
+        try {
+            for (UriPermission p
+                    : getContentResolver().getPersistedUriPermissions()) {
+                if (p.isReadPermission()
+                        && treeUri.equals(p.getUri())) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private JSONObject readPlaylistCache(String folderUri) {
+        BufferedReader reader = null;
+        try {
+            File file = new File(getFilesDir(), "playlist-cache.json");
+            if (!file.exists()) return null;
+            reader = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(file), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            char[] buf = new char[8192];
+            int n;
+            while ((n = reader.read(buf)) != -1) sb.append(buf, 0, n);
+            JSONObject root = new JSONObject(sb.toString());
+            if (!folderUri.equals(root.optString("folder", ""))) return null;
+            if (root.optJSONArray("songs") == null) return null;
+            return root;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            try { if (reader != null) reader.close(); }
+            catch (Throwable ignored) {}
+        }
+    }
+
+    private void savePlaylistCache(String folderUri, JSONArray songs,
+            String signature) {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("folder", folderUri);
+            root.put("signature", signature);
+            root.put("savedAt", System.currentTimeMillis());
+            root.put("songs", songs);
+            File tmp = new File(getFilesDir(), "playlist-cache.json.tmp");
+            BufferedWriter writer = new BufferedWriter(
+                    new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8"));
+            writer.write(root.toString());
+            writer.flush();
+            writer.close();
+            File dest = new File(getFilesDir(), "playlist-cache.json");
+            if (!tmp.renameTo(dest)) {
+                dest.delete();
+                tmp.renameTo(dest);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Tanda isi folder: identitas file + lirik pendamping.
+     *  Tag sengaja tidak ikut: tag punya cache sendiri dan
+     *  pembaruannya tidak boleh memicu gambar ulang playlist. */
+    private String playlistSignature(JSONArray songs) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < songs.length(); i++) {
+            JSONObject s = songs.optJSONObject(i);
+            if (s == null) continue;
+            sb.append(s.optString("key")).append('|')
+                    .append(s.optString("name")).append('|')
+                    .append(s.optString("album")).append('|')
+                    .append(s.optString("lyricUri")).append('|')
+                    .append(s.optString("lyricSize")).append('\n');
+        }
+        return Integer.toHexString(sb.toString().hashCode())
+                + ":" + songs.length();
+    }
+
+    private void sendSongs(JSONArray songs, String source, boolean replace) {
+        final String json = songs.toString();
+        evalJs("window.__nadaNativeSongs && window.__nadaNativeSongs("
+                + JSONObject.quote(json) + "," + JSONObject.quote(source)
+                + "," + replace + ")");
+    }
+
+    private void sendFolderError(String message) {
+        evalJs("window.__nadaFolderError && window.__nadaFolderError("
+                + JSONObject.quote(message) + ")");
+    }
+
     private void loadSavedFolder() {
         String saved = prefs().getString("folder_uri", null);
-        if (saved != null) scanFolder(Uri.parse(saved));
+        if (saved == null) return;
+        Uri treeUri = Uri.parse(saved);
+        // Playlist cache tampil seketika; pindai ulang jalan di latar
+        // belakang dan hanya mengganti daftar bila isinya berubah.
+        JSONObject cache = readPlaylistCache(saved);
+        if (cache != null) {
+            sendSongs(cache.optJSONArray("songs"), "cache", false);
+        }
+        if (!hasPersistedRead(treeUri)) {
+            sendFolderError("Izin folder musik sudah dicabut. "
+                    + "Playlist terakhir tetap ditampilkan, tapi lagu "
+                    + "mungkin tidak bisa diputar. Pilih folder lagi ya.");
+            return;
+        }
+        scanFolder(treeUri, false);
     }
 
     private void scanFolder(final Uri treeUri) {
+        scanFolder(treeUri, false);
+    }
+
+    private void scanFolder(final Uri treeUri, final boolean manual) {
         final int generation = ++tagGeneration;
         new Thread(new Runnable() {
             @Override public void run() {
                 JSONArray array = new JSONArray();
                 ArrayList<TagJob> jobs = new ArrayList<>();
+                Throwable failure = null;
                 try {
+                    if (!hasPersistedRead(treeUri)) {
+                        throw new SecurityException("izin folder dicabut");
+                    }
                     String rootId = DocumentsContract.getTreeDocumentId(treeUri);
                     collectSongs(treeUri, rootId, array, 0, null,
                             generation, jobs);
-                } catch (Throwable ignored) {
+                } catch (Throwable e) {
+                    failure = e;
                 }
-                final String json = array.toString();
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (webView != null) {
-                            webView.evaluateJavascript(
-                                    "window.__nadaNativeSongs && window.__nadaNativeSongs("
-                                            + JSONObject.quote(json) + ",'folder')", null);
-                        }
+                if (failure != null) {
+                    // Jangan timpa cache/playlist dengan daftar kosong:
+                    // folder tak terbaca bukan berarti lagunya hilang.
+                    String msg = failure instanceof SecurityException
+                            ? "Izin folder musik sudah dicabut. "
+                                    + "Pilih folder lagi ya."
+                            : "Folder musik tidak bisa dibaca "
+                                    + "(mungkin SD dilepas atau folder "
+                                    + "terhapus). Playlist terakhir tetap "
+                                    + "ditampilkan; pilih folder lagi bila "
+                                    + "sudah tersambung.";
+                    sendFolderError(msg);
+                    return;
+                }
+                String signature = playlistSignature(array);
+                JSONObject cache = readPlaylistCache(treeUri.toString());
+                boolean unchanged = cache != null && signature.equals(
+                        cache.optString("signature", ""));
+                if (unchanged) {
+                    evalJs("window.__nadaFolderOk && window.__nadaFolderOk()");
+                    if (manual) {
+                        evalJs("window.__nadaScanStatus && "
+                                + "window.__nadaScanStatus("
+                                + JSONObject.quote("Playlist sudah terbaru ♪")
+                                + ")");
                     }
-                });
+                } else {
+                    savePlaylistCache(treeUri.toString(), array, signature);
+                    sendSongs(array, "folder", cache != null || manual);
+                    if (manual && array.length() == 0) {
+                        sendFolderError("Folder ini tidak berisi lagu yang "
+                                + "dikenali. Coba pilih folder lain ya.");
+                    }
+                }
                 // Playlist sudah tampil; tag sisanya dibaca bertahap.
                 enqueueTagJobs(generation, jobs);
             }
@@ -1155,6 +1422,9 @@ public class MainActivity extends Activity {
                     new String[]{projection[0], projection[1], projection[2]},
                     null, null, null);
         }
+        if (rawCursor == null && depth == 0) {
+            throw new IOException("folder tidak bisa dibaca");
+        }
         // Tahap 1: kumpulkan isi folder ini dulu, supaya file lirik
         // pendamping (.lrc/.txt senama) bisa dipasangkan ke lagunya
         // tanpa ikut masuk playlist.
@@ -1183,8 +1453,12 @@ public class MainActivity extends Activity {
         for (DirEntry entry : entries) {
             if (array.length() >= 2000) return;
             if (DocumentsContract.Document.MIME_TYPE_DIR.equals(entry.mime)) {
-                collectSongs(treeUri, entry.id, array, depth + 1, entry.name,
-                        generation, jobs);
+                try {
+                    collectSongs(treeUri, entry.id, array, depth + 1,
+                            entry.name, generation, jobs);
+                } catch (Throwable ignored) {
+                    // Subfolder rusak/tak terbaca dilewati, lagu lain lanjut.
+                }
             } else if (entry.name != null && isAudio(entry.name, entry.mime)) {
                 Uri docUri = DocumentsContract.buildDocumentUriUsingTree(
                         treeUri, entry.id);
