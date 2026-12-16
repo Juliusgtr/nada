@@ -9,9 +9,13 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **142 KB** (versi te
 
 ## Tampilan
 
-| Airis Kawaii | Black Devil | Cover Vibes | Pengaturan | Equalizer |
-|---|---|---|---|---|
-| ![Tema Airis Kawaii Nada](docs/screenshots/airis-kawaii.jpg) | ![Tema Black Devil Nada](docs/screenshots/black-devil.jpg) | ![Tema Cover Vibes Nada](docs/screenshots/cover-vibes.jpg) | ![Menu Pengaturan Nada](docs/screenshots/pengaturan.jpg) | ![Equalizer Nada](docs/screenshots/equalizer.jpg) |
+| Airis Kawaii | Black Devil | Cover Vibes | Playlist |
+|---|---|---|---|
+| ![Tema Airis Kawaii Nada](docs/screenshots/airis-kawaii.jpg) | ![Tema Black Devil Nada](docs/screenshots/black-devil.jpg) | ![Tema Cover Vibes Nada](docs/screenshots/cover-vibes.jpg) | ![Menu Playlist Nada](docs/screenshots/playlist.jpg) |
+
+| Statistik | Pengaturan | Equalizer |
+|---|---|---|
+| ![Menu Statistik Nada](docs/screenshots/statistik.jpg) | ![Menu Pengaturan Nada](docs/screenshots/pengaturan.jpg) | ![Equalizer Nada](docs/screenshots/equalizer.jpg) |
 
 
 ## Fitur
