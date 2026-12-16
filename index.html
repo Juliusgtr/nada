@@ -229,6 +229,22 @@ html.locked,body.locked{overflow:hidden;height:100vh;height:100dvh}
    perhitungan posisi scroll tepat; spacer menjaga tinggi gulir total. */
 #list>li{height:68px}
 #list>li.vspace{padding:0;cursor:default;background:none!important}
+/* v1.30: layout mengisi layar persis. Daftar lagu menyusut mengikuti ruang,
+   tombol Folder/Pindai Ulang selalu terlihat di atas navigasi bawah. */
+.app{display:flex;flex-direction:column;height:100vh;height:100dvh;
+  padding:12px 12px calc(94px + env(safe-area-inset-bottom))!important}
+.app>header{flex:none}
+.app>main{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:0!important}
+.app>main>.card{flex:1 1 auto;min-height:0;margin:0!important}
+.player,.stats{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.library{display:flex;flex-direction:column}
+.library .lib-head,.library .search,.library .chips,.library .folder-alert,.library .empty{flex:none}
+#list{flex:1 1 auto;min-height:0;max-height:none}
+.lib-foot{flex:none;margin-top:auto;flex-wrap:nowrap;gap:8px}
+.lib-foot .mini-link{flex:1 1 0;min-width:0;padding:11px 6px;font-size:13.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bottom-nav button{flex:1 1 0;overflow:hidden;text-overflow:ellipsis}
+@media(max-height:760px){.app{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important}}
 
 /* ===== Tema Black Devil ===== */
 .mascot-devil{display:none}
@@ -755,9 +771,9 @@ html.light-mode .lyrics-body{scroll-behavior:auto}
         <p>Nada hanya membaca folder yang kamu pilih,<br>tidak mengakses penyimpanan lain.</p>
         <button class="empty-scan" id="emptyScanBtn">📁 Pilih Folder Musik</button>
       </div>
-      <div class="lib-foot"><span>Hanya folder pilihanmu yang dibaca ♪</span>
-        <button class="mini-link" id="refreshFolderBtn">🔄 Pindai Ulang</button>
-        <button class="mini-link" id="changeFolderBtn">📁 Ganti Folder</button></div>
+      <div class="lib-foot">
+        <button class="mini-link" id="changeFolderBtn">📁 Ganti Folder</button>
+        <button class="mini-link" id="refreshFolderBtn">🔄 Pindai Ulang</button></div>
     </section>
     <section class="card stats" id="statsCard" hidden>
       <h2>📊 Statistik Dengar</h2>
@@ -772,7 +788,7 @@ html.light-mode .lyrics-body{scroll-behavior:auto}
   </main>
   <nav class="bottom-nav">
     <button id="navPlayer" class="on">🎵 Putar</button>
-    <button id="navPlaylist">🎶 Playlist <span id="navCount"></span></button>
+    <button id="navPlaylist">🎶 Playlist</button>
     <button id="navStats">📊 Statistik</button>
   </nav>
 </div>
@@ -821,7 +837,7 @@ html.light-mode .lyrics-body{scroll-behavior:auto}
   </div>
   <div class="set-label">⬆️ Aplikasi</div>
   <div class="update-row">
-    <div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.24</small></div>
+    <div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.30</small></div>
     <button id="checkUpdateBtn">Cek Update</button>
   </div>
   <div class="update-row">
@@ -1346,7 +1362,6 @@ function scrollToActiveTrack(){
   catch(e){listEl.scrollTop=target;paintList(true);}
 }
 function render(resetScroll){
-  $("navCount").textContent=tracks.length?"("+tracks.length+")":"";
   if(albumMode&&!selectedAlbum){renderAlbums(resetScroll);return;}
   const vis=visibleTracks();
   $("countLabel").textContent=tracks.length+" lagu";
@@ -2095,7 +2110,7 @@ function appVersion(){
       if(v)return v.replace(/^v/i,"");
     }
   }catch(e){}
-  return "1.24";
+  return "1.30";
 }
 function parseVersion(v){
   const m=String(v||"").trim().replace(/^v/i,"").match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
