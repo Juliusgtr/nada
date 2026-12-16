@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.media.audiofx.Equalizer;
 import android.os.PowerManager;
 import android.net.Uri;
 import android.os.Build;
@@ -35,20 +36,31 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Iterator;
 
 public class MainActivity extends Activity {
 
     private static final int FILE_CHOOSER_REQUEST = 1001;
     private static final int FOLDER_REQUEST = 1002;
+    private static final int BACKUP_EXPORT_REQUEST = 1003;
+    private static final int BACKUP_IMPORT_REQUEST = 1004;
     private static final int PERMISSION_REQUEST = 2001;
     private static MainActivity instance;
 
@@ -61,6 +73,39 @@ public class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private ValueCallback<Uri[]> fileCallback;
     private boolean pageReady = false;
+    // Equalizer: level 5 band (dB) dari WebView, ditempel ke sesi
+    // MediaPlayer tiap lagu. Kegagalan apa pun hanya mematikan EQ,
+    // tidak pernah mengganggu putar lagu.
+    private Equalizer equalizer = null;
+    private int equalizerSession = -1;
+    private final int[] eqLevelsDb = {0, 0, 0, 0, 0};
+    private String pendingExportJson = null;
+
+    // Tag judul/artis/album: dibaca latar belakang bertahap setelah
+    // playlist tampil dari nama file, hasil di-cache persisten per
+    // uri+ukuran+mtime agar buka berikutnya langsung benar & cepat.
+    private static final class TagJob {
+        final int generation;
+        final String key;
+        final String uri;
+        final String cacheKey;
+        TagJob(int generation, String key, String uri, String cacheKey) {
+            this.generation = generation;
+            this.key = key;
+            this.uri = uri;
+            this.cacheKey = cacheKey;
+        }
+    }
+    private final Object tagLock = new Object();
+    private final ArrayList<TagJob> tagQueue = new ArrayList<>();
+    private JSONArray tagPending = new JSONArray();
+    private volatile int tagGeneration = 0;
+    private volatile String tagPriorityUri = null;
+    private boolean tagWorkersRunning = false;
+    private long tagPendingSince = 0;
+    private long tagCacheSavedAt = 0;
+    private LinkedHashMap<String, JSONObject> tagCache = null; // lazy, di tagLock
+    private final Object tagSaveLock = new Object();
 
     // Cover lagu saat ini (tema Cover Vibes) untuk notifikasi/widget.
     private static volatile Bitmap currentCoverBitmap = null;
@@ -384,6 +429,45 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void prioritizeTag(final String uri) {
+            // Lagu yang sedang diputar didahulukan membaca tag-nya.
+            if (uri != null) tagPriorityUri = uri;
+        }
+
+        @JavascriptInterface
+        public String getVersionName() {
+            // Untuk cek update: versi terpasang dibanding rilis GitHub.
+            try {
+                return getPackageManager()
+                        .getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            // Hanya halaman/aset rilis Nada di GitHub yang boleh dibuka.
+            if (url == null || !url.startsWith(
+                    "https://github.com/Juliusgtr/nada/")) return;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse(url)));
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public int getSdkInt() {
+            // Untuk Mode Ringan otomatis di Android < 8 (API < 26).
+            return Build.VERSION.SDK_INT;
+        }
+
+        @JavascriptInterface
         public int getStatusBarHeight() {
             return statusBarHeightDp();
         }
@@ -463,6 +547,76 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean setEqualizer(final String csvDb) {
+            // Level 5 band dalam dB, mis. "5,3,0,0,0". Disimpan dan
+            // ditempel ke pemutar sekarang + lagu berikutnya.
+            try {
+                String[] parts = String.valueOf(csvDb).split(",");
+                synchronized (eqLevelsDb) {
+                    for (int i = 0; i < 5; i++) {
+                        int v = 0;
+                        if (i < parts.length) {
+                            try { v = Integer.parseInt(parts[i].trim()); }
+                            catch (Exception ignored) { v = 0; }
+                        }
+                        eqLevelsDb[i] = Math.max(-10, Math.min(10, v));
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            final MediaPlayer mp = player;
+            if (mp == null) return true; // diterapkan saat lagu siap
+            return applyEqualizer(mp);
+        }
+
+        @JavascriptInterface
+        public void exportBackup(final String json, final String filename) {
+            // Simpan satu file JSON lewat pemilih simpan Android (SAF):
+            // tanpa izin penyimpanan, user memilih sendiri lokasinya.
+            pendingExportJson = json == null ? "" : json;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("application/json");
+                        intent.putExtra(Intent.EXTRA_TITLE,
+                                filename == null || filename.isEmpty()
+                                        ? "Nada-backup.json" : filename);
+                        startActivityForResult(intent, BACKUP_EXPORT_REQUEST);
+                    } catch (Throwable e) {
+                        pendingExportJson = null;
+                        evalJs("window.__nadaBackupExported && "
+                                + "window.__nadaBackupExported(false)");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void importBackup() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("*/*");
+                        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                                "application/json", "text/plain",
+                                "application/octet-stream"});
+                        startActivityForResult(intent, BACKUP_IMPORT_REQUEST);
+                    } catch (Throwable e) {
+                        evalJs("window.__nadaBackupImportError && "
+                                + "window.__nadaBackupImportError("
+                                + JSONObject.quote(
+                                        "Pemilih file tidak tersedia di HP ini")
+                                + ")");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void pickFolder() {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
@@ -525,6 +679,71 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- equalizer (efek audio Android, sesi pemutar Nada) ----------
+    private void releaseEqualizer() {
+        try { if (equalizer != null) equalizer.release(); }
+        catch (Throwable ignored) {}
+        equalizer = null;
+        equalizerSession = -1;
+    }
+
+    private boolean eqIsFlat() {
+        synchronized (eqLevelsDb) {
+            for (int v : eqLevelsDb) if (v != 0) return false;
+        }
+        return true;
+    }
+
+    // Tempelkan EQ ke sesi MediaPlayer ini. Semua kegagalan ditelan:
+    // lagu tetap diputar apa adanya, WebView diberi tahu untuk kembali
+    // ke preset Datar. Volume HP tidak disentuh sama sekali.
+    private boolean applyEqualizer(MediaPlayer mp) {
+        try {
+            if (mp == null || eqIsFlat()) {
+                releaseEqualizer();
+                return true;
+            }
+            int session = mp.getAudioSessionId();
+            if (session == 0) return false; // jangan sentuh sesi global
+            if (equalizer == null || session != equalizerSession) {
+                releaseEqualizer();
+                equalizer = new Equalizer(0, session);
+                equalizerSession = session;
+            }
+            short bands = equalizer.getNumberOfBands();
+            if (bands <= 0) { releaseEqualizer(); return false; }
+            short[] range = equalizer.getBandLevelRange();
+            int minMb = range != null && range.length > 0 ? range[0] : -1500;
+            int maxMb = range != null && range.length > 1 ? range[1] : 1500;
+            int[] levels = new int[5];
+            synchronized (eqLevelsDb) {
+                System.arraycopy(eqLevelsDb, 0, levels, 0, 5);
+            }
+            for (short i = 0; i < bands; i++) {
+                // Petakan 5 band logis ke jumlah band HP ini (interpolasi).
+                double db;
+                if (bands == 1) {
+                    double sum = 0;
+                    for (int v : levels) sum += v;
+                    db = sum / 5.0;
+                } else {
+                    double pos = i * 4.0 / (bands - 1);
+                    int lo = (int) Math.floor(pos);
+                    int hi = Math.min(4, lo + 1);
+                    db = levels[lo] + (levels[hi] - levels[lo]) * (pos - lo);
+                }
+                int mb = (int) Math.round(db * 100.0);
+                mb = Math.max(minMb, Math.min(maxMb, mb));
+                equalizer.setBandLevel(i, (short) mb);
+            }
+            equalizer.setEnabled(true);
+            return true;
+        } catch (Throwable e) {
+            releaseEqualizer();
+            return false;
+        }
+    }
+
     // ---------- pemutar native (MediaPlayer) ----------
     private void closeFd() {
         try { if (openFd != null) openFd.close(); } catch (Throwable ignored) {}
@@ -536,6 +755,7 @@ public class MainActivity extends Activity {
         try {
             // Player baru tiap lagu: callback error/siap dari lagu lama
             // tidak bisa mengganggu lagu yang sedang diminta.
+            releaseEqualizer(); // sesi lama mati bersama pemutar lama
             if (player != null) {
                 try { player.release(); } catch (Throwable ignored) {}
                 player = null;
@@ -552,6 +772,10 @@ public class MainActivity extends Activity {
                 @Override public void onPrepared(MediaPlayer p) {
                     if (generation != playGeneration || p != player) return;
                     closeFd();
+                    // EQ ditempel sebelum bunyi pertama; gagal = tetap putar.
+                    if (!applyEqualizer(p)) {
+                        evalJs("window.__nadaEqFailed && window.__nadaEqFailed()");
+                    }
                     if (autoplay) p.start();
                     evalJs("window.__nadaNativePrepared && window.__nadaNativePrepared("
                             + p.getDuration() + "," + p.isPlaying() + ")");
@@ -625,12 +849,15 @@ public class MainActivity extends Activity {
     }
 
     private void scanFolder(final Uri treeUri) {
+        final int generation = ++tagGeneration;
         new Thread(new Runnable() {
             @Override public void run() {
                 JSONArray array = new JSONArray();
+                ArrayList<TagJob> jobs = new ArrayList<>();
                 try {
                     String rootId = DocumentsContract.getTreeDocumentId(treeUri);
-                    collectSongs(treeUri, rootId, array, 0, null);
+                    collectSongs(treeUri, rootId, array, 0, null,
+                            generation, jobs);
                 } catch (Throwable ignored) {
                 }
                 final String json = array.toString();
@@ -643,22 +870,226 @@ public class MainActivity extends Activity {
                         }
                     }
                 });
+                // Playlist sudah tampil; tag sisanya dibaca bertahap.
+                enqueueTagJobs(generation, jobs);
             }
         }).start();
     }
 
+    // ---------- tag judul/artis/album (latar belakang + cache) ----------
+
+    private LinkedHashMap<String, JSONObject> tagCacheLocked() {
+        if (tagCache != null) return tagCache;
+        tagCache = new LinkedHashMap<>();
+        BufferedReader reader = null;
+        try {
+            File file = new File(getFilesDir(), "tag-cache.json");
+            if (file.exists()) {
+                reader = new BufferedReader(new InputStreamReader(
+                        new FileInputStream(file), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                char[] buf = new char[8192];
+                int n;
+                while ((n = reader.read(buf)) != -1) sb.append(buf, 0, n);
+                JSONObject root = new JSONObject(sb.toString());
+                Iterator<String> keys = root.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    JSONObject v = root.optJSONObject(k);
+                    if (v != null) tagCache.put(k, v);
+                }
+            }
+        } catch (Throwable ignored) {
+            tagCache.clear();
+        } finally {
+            try { if (reader != null) reader.close(); }
+            catch (Throwable ignored) {}
+        }
+        return tagCache;
+    }
+
+    /** Simpan cache; dipanggil sambil memegang tagLock, dibatasi frekuensinya. */
+    private void saveTagCacheLocked(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - tagCacheSavedAt < 5000) return;
+        tagCacheSavedAt = now;
+        // Batasi 5000 entri: buang yang paling lama masuk.
+        while (tagCache.size() > 5000) {
+            Iterator<String> it = tagCache.keySet().iterator();
+            if (!it.hasNext()) break;
+            it.next();
+            it.remove();
+        }
+        final JSONObject root = new JSONObject();
+        try {
+            for (Map.Entry<String, JSONObject> e : tagCache.entrySet()) {
+                root.put(e.getKey(), e.getValue());
+            }
+        } catch (Throwable ignored) {
+            return;
+        }
+        final String json = root.toString();
+        new Thread(new Runnable() {
+            @Override public void run() {
+              synchronized (tagSaveLock) {
+                BufferedWriter writer = null;
+                try {
+                    File tmp = new File(getFilesDir(), "tag-cache.json.tmp");
+                    writer = new BufferedWriter(new OutputStreamWriter(
+                            new FileOutputStream(tmp), "UTF-8"));
+                    writer.write(json);
+                    writer.flush();
+                    writer.close();
+                    writer = null;
+                    File dest = new File(getFilesDir(), "tag-cache.json");
+                    if (!tmp.renameTo(dest)) {
+                        // Sebagian filesystem menolak menimpa: hapus dulu.
+                        dest.delete();
+                        tmp.renameTo(dest);
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    try { if (writer != null) writer.close(); }
+                    catch (Throwable ignored) {}
+                }
+              }
+            }
+        }).start();
+    }
+
+    private void enqueueTagJobs(int generation, ArrayList<TagJob> jobs) {
+        if (jobs.isEmpty()) return;
+        synchronized (tagLock) {
+            if (generation != tagGeneration) return;
+            tagQueue.clear();
+            tagQueue.addAll(jobs);
+            if (tagWorkersRunning) {
+                tagLock.notifyAll();
+                return;
+            }
+            tagWorkersRunning = true;
+        }
+        // Maksimal 2 pembaca bersamaan: cukup cepat, tidak membebani HP.
+        for (int i = 0; i < 2; i++) {
+            new Thread(new Runnable() {
+                @Override public void run() { tagWorkerLoop(); }
+            }).start();
+        }
+    }
+
+    private TagJob takeTagJob() {
+        synchronized (tagLock) {
+            while (true) {
+                // Buang pekerjaan dari pemindaian lama.
+                for (int i = tagQueue.size() - 1; i >= 0; i--) {
+                    if (tagQueue.get(i).generation != tagGeneration) {
+                        tagQueue.remove(i);
+                    }
+                }
+                if (!tagQueue.isEmpty()) {
+                    int pick = 0;
+                    String priority = tagPriorityUri;
+                    if (priority != null) {
+                        for (int i = 0; i < tagQueue.size(); i++) {
+                            if (priority.equals(tagQueue.get(i).uri)) {
+                                pick = i;
+                                break;
+                            }
+                        }
+                    }
+                    return tagQueue.remove(pick);
+                }
+                flushTagPendingLocked(true);
+                tagWorkersRunning = false;
+                return null;
+            }
+        }
+    }
+
+    private void tagWorkerLoop() {
+        while (true) {
+            TagJob job = takeTagJob();
+            if (job == null) return;
+            TagExtractor.Tags tags;
+            try {
+                tags = TagExtractor.extract(this, Uri.parse(job.uri));
+            } catch (Throwable ignored) {
+                tags = new TagExtractor.Tags();
+            }
+            JSONObject cached = new JSONObject();
+            JSONObject update = new JSONObject();
+            try {
+                update.put("key", job.key);
+                if (tags.title != null) {
+                    cached.put("t", tags.title);
+                    update.put("title", tags.title);
+                }
+                if (tags.artist != null) {
+                    cached.put("a", tags.artist);
+                    update.put("artist", tags.artist);
+                }
+                if (tags.album != null) {
+                    cached.put("al", tags.album);
+                    update.put("album", tags.album);
+                }
+            } catch (Throwable ignored) {
+            }
+            synchronized (tagLock) {
+                tagCacheLocked().put(job.cacheKey, cached);
+                if (job.generation == tagGeneration) {
+                    if (tagPending.length() == 0) {
+                        tagPendingSince = System.currentTimeMillis();
+                    }
+                    tagPending.put(update);
+                    boolean queueEmpty = tagQueue.isEmpty();
+                    if (tagPending.length() >= 25 || queueEmpty
+                            || System.currentTimeMillis()
+                                    - tagPendingSince >= 700) {
+                        flushTagPendingLocked(queueEmpty);
+                    } else {
+                        saveTagCacheLocked(false);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Kirim batch tag ke WebView; dipanggil sambil memegang tagLock. */
+    private void flushTagPendingLocked(boolean forceSave) {
+        saveTagCacheLocked(forceSave);
+        if (tagPending.length() == 0) return;
+        final String json = tagPending.toString();
+        tagPending = new JSONArray();
+        tagPendingSince = 0;
+        evalJs("window.__nadaTagUpdates && window.__nadaTagUpdates("
+                + JSONObject.quote(json) + ")");
+    }
+
     private void collectSongs(Uri treeUri, String documentId,
-            JSONArray array, int depth, String albumName) throws Exception {
+            JSONArray array, int depth, String albumName,
+            int generation, ArrayList<TagJob> jobs) throws Exception {
         if (depth > 6 || array.length() >= 2000) return;
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
                 treeUri, documentId);
         String[] projection = {
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
         };
-        try (Cursor cursor = getContentResolver().query(
-                childrenUri, projection, null, null, null)) {
+        Cursor rawCursor;
+        try {
+            rawCursor = getContentResolver().query(
+                    childrenUri, projection, null, null, null);
+        } catch (Throwable e) {
+            // Provider lama mungkin tidak kenal kolom ukuran/waktu:
+            // ulangi tanpa keduanya, scan tidak boleh gagal karenanya.
+            rawCursor = getContentResolver().query(childrenUri,
+                    new String[]{projection[0], projection[1], projection[2]},
+                    null, null, null);
+        }
+        try (Cursor cursor = rawCursor) {
             if (cursor == null) return;
             while (cursor.moveToNext()) {
                 String childId = cursor.getString(0);
@@ -666,15 +1097,43 @@ public class MainActivity extends Activity {
                 String mime = cursor.getString(2);
                 if (childId == null) continue;
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                    collectSongs(treeUri, childId, array, depth + 1, name);
+                    collectSongs(treeUri, childId, array, depth + 1, name,
+                            generation, jobs);
                 } else if (name != null && isAudio(name, mime)) {
                     Uri docUri = DocumentsContract.buildDocumentUriUsingTree(
                             treeUri, childId);
+                    long size = cursor.getColumnCount() > 3
+                            && !cursor.isNull(3) ? cursor.getLong(3) : -1;
+                    long mtime = cursor.getColumnCount() > 4
+                            && !cursor.isNull(4) ? cursor.getLong(4) : 0;
+                    String key = "doc:" + docUri.toString();
+                    String cacheKey = docUri.toString()
+                            + "|" + size + "|" + mtime;
                     JSONObject song = new JSONObject();
-                    song.put("key", "doc:" + docUri.toString());
+                    song.put("key", key);
                     song.put("name", name);
                     if (albumName != null) song.put("album", albumName);
                     song.put("nativeUri", docUri.toString());
+                    // Tag dari cache langsung dikirim; yang belum ada
+                    // dibaca latar belakang setelah playlist tampil.
+                    JSONObject cached;
+                    synchronized (tagLock) {
+                        cached = tagCacheLocked().get(cacheKey);
+                    }
+                    if (cached != null) {
+                        String t = cached.optString("t", null);
+                        String a = cached.optString("a", null);
+                        String al = cached.optString("al", null);
+                        if (t != null && !t.isEmpty()) song.put("title", t);
+                        if (a != null && !a.isEmpty()) song.put("artist", a);
+                        if (al != null && !al.isEmpty()) {
+                            song.put("albumTag", al);
+                        }
+                        song.put("tagDone", true);
+                    } else {
+                        jobs.add(new TagJob(generation, key,
+                                docUri.toString(), cacheKey));
+                    }
                     array.put(song);
                 }
             }
@@ -803,6 +1262,88 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == BACKUP_EXPORT_REQUEST) {
+            String json = pendingExportJson;
+            pendingExportJson = null;
+            if (resultCode != RESULT_OK || data == null
+                    || data.getData() == null || json == null) {
+                if (resultCode == RESULT_OK) {
+                    evalJs("window.__nadaBackupExported && "
+                            + "window.__nadaBackupExported(false)");
+                }
+                return; // user batal memilih: diam saja
+            }
+            final Uri uri = data.getData();
+            final String payload = json;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    boolean ok = false;
+                    OutputStream out = null;
+                    try {
+                        out = getContentResolver().openOutputStream(uri, "wt");
+                        if (out != null) {
+                            out.write(payload.getBytes("UTF-8"));
+                            out.flush();
+                            ok = true;
+                        }
+                    } catch (Throwable ignored) {
+                        ok = false;
+                    } finally {
+                        try { if (out != null) out.close(); }
+                        catch (Throwable ignored) {}
+                    }
+                    evalJs("window.__nadaBackupExported && "
+                            + "window.__nadaBackupExported(" + ok + ")");
+                }
+            }).start();
+            return;
+        }
+        if (requestCode == BACKUP_IMPORT_REQUEST) {
+            if (resultCode != RESULT_OK || data == null
+                    || data.getData() == null) {
+                return; // user batal memilih: diam saja
+            }
+            final Uri uri = data.getData();
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String text = null;
+                    String error = null;
+                    InputStream in = null;
+                    try {
+                        in = getContentResolver().openInputStream(uri);
+                        if (in == null) throw new IOException("no stream");
+                        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                        byte[] chunk = new byte[8192];
+                        int n;
+                        while ((n = in.read(chunk)) != -1) {
+                            buf.write(chunk, 0, n);
+                            if (buf.size() > 2 * 1024 * 1024) {
+                                error = "File terlalu besar, itu bukan "
+                                        + "file backup Nada";
+                                break;
+                            }
+                        }
+                        if (error == null) text = buf.toString("UTF-8");
+                    } catch (Throwable e) {
+                        error = "File tidak bisa dibaca, coba file lain ya";
+                    } finally {
+                        try { if (in != null) in.close(); }
+                        catch (Throwable ignored) {}
+                    }
+                    if (error != null) {
+                        evalJs("window.__nadaBackupImportError && "
+                                + "window.__nadaBackupImportError("
+                                + JSONObject.quote(error) + ")");
+                    } else {
+                        evalJs("window.__nadaBackupImported && "
+                                + "window.__nadaBackupImported("
+                                + JSONObject.quote(text == null ? "" : text)
+                                + ")");
+                    }
+                }
+            }).start();
+            return;
+        }
         if (requestCode == FOLDER_REQUEST) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
               try {
@@ -850,6 +1391,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        tagGeneration++;
+        synchronized (tagLock) { tagQueue.clear(); }
+        releaseEqualizer();
         if (player != null) { player.release(); player = null; }
         if (instance == this) instance = null;
         super.onDestroy();
