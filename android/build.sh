@@ -12,7 +12,7 @@ OUT="$HOME/workspace/musik-minimalis/Nada.apk"
 
 rm -rf build
 mkdir -p build/gen build/classes build/dex
-cp ../index.html assets/index.html
+python3 minify_index.py ../index.html assets/index.html
 
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/nada-unsigned.apk \
@@ -46,4 +46,9 @@ fi
 "$BT/apksigner" verify "$OUT"
 "$BT/aapt2" dump badging "$OUT" | head -8
 ls -lh "$OUT"
+# Nama file berversi wajib: NamaApp-vX.Y.apk (aturan Julius 2026-12-15)
+VER=$(grep -o 'android:versionName="[^"]*"' "$(dirname "$0")/AndroidManifest.xml" | head -1 | cut -d'"' -f2)
+BASE=$(basename "$OUT" .apk)
+cp "$OUT" "$(dirname "$OUT")/${BASE}-v${VER}.apk"
+ls -lh "$(dirname "$OUT")/${BASE}-v${VER}.apk"
 echo BUILD-OK
