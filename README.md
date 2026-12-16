@@ -1,6 +1,6 @@
 # Nada♪ — Pemutar Musik Ringan Airis-chan
 
-Pemutar musik lokal untuk Android yang sangat ringan, hanya **226 KB**, dengan tampilan pastel anime Airis-chan.
+Pemutar musik lokal untuk Android yang sangat ringan, hanya **234 KB** (versi terbaru **v1.23**), dengan tampilan pastel anime Airis-chan.
 
 - **Android 7.0 ke atas**, HP 32-bit maupun 64-bit bisa
 - Musik hanya dibaca dari **folder yang kamu pilih sendiri** — tanpa izin akses semua file
@@ -9,9 +9,9 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **226 KB**, dengan t
 
 ## Tampilan
 
-| Pemutar | Playlist Album | Statistik | Black Devil | Pilih Tema |
+| Airis Kawaii | Black Devil | Cover Vibes | Pengaturan | Equalizer |
 |---|---|---|---|---|
-| ![Pemutar Nada](docs/screenshots/pemutar.jpg) | ![Playlist Album Nada](docs/screenshots/playlist-album.jpg) | ![Statistik Dengar Nada](docs/screenshots/statistik.jpg) | ![Tema Black Devil Nada](docs/screenshots/black-devil.jpg) | ![Pilih Tema Nada](docs/screenshots/pilih-tema.jpg) |
+| ![Tema Airis Kawaii Nada](docs/screenshots/airis-kawaii.jpg) | ![Tema Black Devil Nada](docs/screenshots/black-devil.jpg) | ![Tema Cover Vibes Nada](docs/screenshots/cover-vibes.jpg) | ![Menu Pengaturan Nada](docs/screenshots/pengaturan.jpg) | ![Equalizer Nada](docs/screenshots/equalizer.jpg) |
 
 
 ## Fitur
@@ -22,6 +22,11 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **226 KB**, dengan t
 - Tema terang/gelap dan 4 tema warna (pink, biru, ungu, mint)
 - **Tema Black Devil** 🦇 tengkorak bersayap kelelawar besar keluar lingkaran, sayap mengepak, mata merah berkedip, taring berdarah, hujan darah, kelelawar beterbangan, status bar gelap — notifikasi dan widget ikut tema
 - **Tema Cover Vibes** 💿 warna pemutar mengikuti cover lagu yang diputar, cover tampil di lingkaran tengah; lagu tanpa cover memakai piringan vinyl hitam berputar
+- **Menu ⚙️ Pengaturan** ringkas satu layar: Tema, Suara, Kinerja, Data, dan Aplikasi
+- **Equalizer** 🎚️ 6 preset (Datar, Bass, Vokal, Treble, Pop, Rock) plus slider manual 5 band, pilihan tersimpan
+- **Backup Data** 💾 ekspor/impor favorit, statistik, dan pengaturan ke satu file
+- **Cek update dari dalam aplikasi** 🔔 pemberitahuan bila ada versi baru (maksimal 1x sehari) plus tombol manual Cek Update
+- **Mode Ringan** 🍃 otomatis aktif di Android lama agar tetap smooth, bisa juga dinyalakan manual
 - Notifikasi pemutaran beranimasi Airis-chan dan widget layar utama
 - Statistik dengar dan lencana
 - Menu utama terkunci rapi, playlist bisa di-scroll, tampilan pas di layar pendek maupun panjang
@@ -29,12 +34,12 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **226 KB**, dengan t
 
 ## Cara instal
 
-1. Unduh `Nada-vX.Y.apk` (nama file mencantumkan versi, contoh `Nada-v1.20.apk`) dari halaman **Releases** repositori ini, atau dari Gofile: https://gofile.io/d/TYbrkKce
+1. Unduh `Nada-v1.23.apk` dari halaman **Releases** repositori ini (https://github.com/Juliusgtr/nada/releases/tag/v1.23), atau dari Gofile: https://gofile.io/d/TYbrkKce
 2. Ketuk file APK untuk menginstal.
 3. Bila muncul peringatan Play Protect (wajar untuk aplikasi di luar Play Store), ketuk **Detail selengkapnya > Tetap instal**. Jangan matikan Play Protect.
 4. Buka Nada, masuk menu **Playlist**, ketuk **📁 Pilih Folder Musik**, lalu pilih folder yang berisi lagu-lagumu.
 
-Untuk memperbarui, unduh versi terbaru dari link yang sama dan instal menimpa versi lama — playlist dan favorit tetap tersimpan.
+Untuk memperbarui, unduh versi terbaru dari link yang sama dan instal menimpa versi lama — playlist dan favorit tetap tersimpan. Mulai v1.22, Nada juga memberi tahu dari dalam aplikasi bila ada versi baru.
 
 ## Izin
 
