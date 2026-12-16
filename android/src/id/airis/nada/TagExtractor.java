@@ -23,6 +23,7 @@ final class TagExtractor {
         String title;
         String artist;
         String album;
+        String lyrics;
 
         boolean complete() {
             return title != null && artist != null && album != null;
@@ -34,10 +35,12 @@ final class TagExtractor {
             if (title == null) title = other.title;
             if (artist == null) artist = other.artist;
             if (album == null) album = other.album;
+            if (lyrics == null) lyrics = other.lyrics;
         }
     }
 
     private static final int MAX_COMMENT_BYTES = 16 * 1024 * 1024;
+    static final int MAX_LYRICS_BYTES = 512 * 1024;
     private static final int MAX_SCAN_BYTES = 24 * 1024 * 1024;
 
     private TagExtractor() {}
@@ -56,6 +59,29 @@ final class TagExtractor {
             return null;
         }
         return v;
+    }
+
+    /** Bersihkan lirik: baris dipertahankan, hanya ujung/CR yang dirapikan. */
+    static String cleanLyrics(String value) {
+        if (value == null) return null;
+        String v = value.replace("\uFEFF", "").replace('\0', ' ')
+                .replace("\r\n", "\n").replace('\r', '\n').trim();
+        if (v.isEmpty()) return null;
+        String lower = v.toLowerCase();
+        if (lower.equals("<unknown>") || lower.equals("unknown")
+                || lower.equals("null")) {
+            return null;
+        }
+        if (v.length() > MAX_LYRICS_BYTES) {
+            v = v.substring(0, MAX_LYRICS_BYTES);
+        }
+        return v;
+    }
+
+    /** Lirik tertanam saja (USLT / Vorbis LYRICS), untuk panel lirik. */
+    static String extractLyrics(Context context, Uri uri) {
+        Tags tags = extractManual(context, uri, true);
+        return tags == null ? null : tags.lyrics;
     }
 
     static Tags extract(Context context, Uri uri) {
@@ -82,14 +108,15 @@ final class TagExtractor {
             }
         }
         if (!tags.complete()) {
-            tags.fillFrom(extractManual(context, uri));
+            tags.fillFrom(extractManual(context, uri, false));
         }
         return tags;
     }
 
     // ---------- parser manual ----------
 
-    private static Tags extractManual(Context context, Uri uri) {
+    private static Tags extractManual(Context context, Uri uri,
+            boolean wantLyrics) {
         InputStream in = null;
         try {
             in = context.getContentResolver().openInputStream(uri);
@@ -98,7 +125,7 @@ final class TagExtractor {
             if (head.length < 4) return null;
             if (startsWith(head, "OggS")) return parseOgg(in, head);
             if (startsWith(head, "fLaC")) return parseFlac(in, head);
-            if (startsWith(head, "ID3")) return parseId3(in, head);
+            if (startsWith(head, "ID3")) return parseId3(in, head, wantLyrics);
             return null;
         } catch (Throwable ignored) {
             return null;
@@ -230,6 +257,15 @@ final class TagExtractor {
                 if (eq > 0) {
                     String key = new String(data, offset, eq,
                             Charset.forName("UTF-8")).trim().toUpperCase();
+                    boolean lyricKey = key.equals("LYRICS")
+                            || key.equals("UNSYNCEDLYRICS")
+                            || key.equals("UNSYNCED LYRICS");
+                    if (lyricKey && tags.lyrics == null
+                            && length - eq - 1 <= MAX_LYRICS_BYTES) {
+                        tags.lyrics = cleanLyrics(new String(data,
+                                offset + eq + 1, length - eq - 1,
+                                Charset.forName("UTF-8")));
+                    }
                     // Lewati nilai raksasa (mis. METADATA_BLOCK_PICTURE)
                     // tanpa membuat string-nya.
                     if (length - eq - 1 <= 4096) {
@@ -287,7 +323,8 @@ final class TagExtractor {
     }
 
     // MP3 ID3v2: frame teks TIT2/TPE1/TPE2/TALB.
-    private static Tags parseId3(InputStream in, byte[] head) throws Exception {
+    private static Tags parseId3(InputStream in, byte[] head,
+            boolean wantLyrics) throws Exception {
         if (head.length < 10) return null;
         int major = head[3] & 0xFF;
         int tagSize = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14)
@@ -298,7 +335,8 @@ final class TagExtractor {
         Tags tags = new Tags();
         String albumArtist = null;
         int remaining = tagSize;
-        while (remaining >= 10 && !tags.complete()) {
+        while (remaining >= 10 && !(tags.complete()
+                && (!wantLyrics || tags.lyrics != null))) {
             byte[] frameHeader = readExact(stream, 10);
             if (frameHeader == null) break;
             remaining -= 10;
@@ -316,14 +354,22 @@ final class TagExtractor {
             }
             if (size < 0 || size > remaining) break;
             remaining -= size;
+            boolean lyricFrame = wantLyrics && id.equals("USLT");
             boolean wanted = id.equals("TIT2") || id.equals("TPE1")
-                    || id.equals("TPE2") || id.equals("TALB");
-            if (!wanted || size > 65536) {
+                    || id.equals("TPE2") || id.equals("TALB") || lyricFrame;
+            if (!wanted || size > (lyricFrame
+                    ? MAX_LYRICS_BYTES + 1024 : 65536)) {
                 if (!skipFully(stream, size)) break;
                 continue;
             }
             byte[] frame = readExact(stream, size);
             if (frame == null) break;
+            if (lyricFrame) {
+                if (tags.lyrics == null) {
+                    tags.lyrics = cleanLyrics(decodeUslt(frame));
+                }
+                continue;
+            }
             String value = clean(decodeId3Text(frame));
             if (value == null) continue;
             if (id.equals("TIT2") && tags.title == null) tags.title = value;
@@ -355,6 +401,39 @@ final class TagExtractor {
             int nul = text.indexOf('\0');
             if (nul >= 0) text = text.substring(0, nul);
             return text;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Frame USLT: byte encoding, 3 byte bahasa, deskripsi berujung null
+     * (1 byte, atau 2 byte untuk UTF-16), lalu teks liriknya.
+     */
+    static String decodeUslt(byte[] frame) {
+        try {
+            if (frame.length < 5) return null;
+            int encoding = frame[0] & 0xFF;
+            String charset;
+            if (encoding == 1) charset = "UTF-16";
+            else if (encoding == 2) charset = "UTF-16BE";
+            else if (encoding == 3) charset = "UTF-8";
+            else charset = "ISO-8859-1";
+            int start = 4;
+            if (encoding == 1 || encoding == 2) {
+                // Deskripsi UTF-16 diakhiri pasangan 00 00 sejajar 2 byte.
+                while (start + 1 < frame.length
+                        && !(frame[start] == 0 && frame[start + 1] == 0)) {
+                    start += 2;
+                }
+                start += 2;
+            } else {
+                while (start < frame.length && frame[start] != 0) start++;
+                start += 1;
+            }
+            if (start >= frame.length) return null;
+            return new String(frame, start, frame.length - start,
+                    Charset.forName(charset));
         } catch (Throwable ignored) {
             return null;
         }
