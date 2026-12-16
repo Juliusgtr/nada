@@ -1,6 +1,6 @@
 # Nada♪ — Pemutar Musik Ringan Airis-chan
 
-Pemutar musik lokal untuk Android yang sangat ringan, hanya **142 KB** (versi terbaru **v1.30**), dengan tampilan pastel anime Airis-chan.
+Pemutar musik lokal untuk Android yang sangat ringan, hanya **142 KB** (versi terbaru **v1.31**), dengan tampilan pastel anime Airis-chan.
 
 - **Android 7.0 ke atas**, HP 32-bit maupun 64-bit bisa
 - Musik hanya dibaca dari **folder yang kamu pilih sendiri** — tanpa izin akses semua file
@@ -38,7 +38,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **142 KB** (versi te
 
 ## Cara instal
 
-1. Unduh `Nada-v1.30.apk` dari halaman **Releases** repositori ini (https://github.com/Juliusgtr/nada/releases/tag/v1.30), atau dari Gofile: https://gofile.io/d/TYbrkKce
+1. Unduh `Nada-v1.31.apk` dari halaman **Releases** repositori ini (https://github.com/Juliusgtr/nada/releases/tag/v1.31), atau dari Gofile: https://gofile.io/d/TYbrkKce
 2. Ketuk file APK untuk menginstal.
 3. Bila muncul peringatan Play Protect (wajar untuk aplikasi di luar Play Store), ketuk **Detail selengkapnya > Tetap instal**. Jangan matikan Play Protect.
 4. Buka Nada, masuk menu **Playlist**, ketuk **📁 Pilih Folder Musik**, lalu pilih folder yang berisi lagu-lagumu.
