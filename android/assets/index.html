@@ -483,6 +483,47 @@ html.light-mode .update-dialog{box-shadow:none!important}
 #backupConfirmBtn{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
 #backupCancelBtn{background:var(--card2);color:var(--text);border:1px solid var(--line)!important}
 html.light-mode .eq-sheet{box-shadow:none!important}
+/* ===== Panel lirik LRC karaoke / TXT ===== */
+.lyrics-backdrop{position:fixed;inset:0;background:rgba(10,4,8,.5);z-index:26;
+  opacity:0;pointer-events:none;transition:opacity .25s}
+.lyrics-backdrop.show{opacity:1;pointer-events:auto}
+.lyrics-sheet{position:fixed;left:50%;bottom:0;transform:translate(-50%,105%);
+  width:min(520px,100vw);height:min(74dvh,640px);display:flex;flex-direction:column;
+  background:var(--card);color:var(--text);border:2px solid var(--line);
+  border-bottom:0;border-radius:26px 26px 0 0;
+  padding:14px 18px calc(14px + env(safe-area-inset-bottom));
+  z-index:27;transition:transform .28s ease;box-shadow:0 -14px 44px rgba(0,0,0,.35)}
+.lyrics-sheet.show{transform:translate(-50%,0)}
+.lyrics-head{display:flex;align-items:flex-start;gap:10px}
+.lyrics-head>div{flex:1;min-width:0}
+.lyrics-head h3{margin:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lyrics-head p{margin:2px 0 0;color:var(--muted);font-size:12.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lyrics-source{flex:none;font-size:11px;font-weight:800;color:var(--accent);
+  border:1px solid var(--line);background:var(--card2);border-radius:99px;padding:5px 10px}
+.lyrics-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  touch-action:pan-y;margin-top:10px;padding:38% 6px;text-align:center;
+  scroll-behavior:smooth;overscroll-behavior:contain}
+.lyrics-body.plain{padding:14px 6px;text-align:left;white-space:pre-wrap;
+  font-size:15.5px;line-height:1.75;word-break:break-word}
+.lyric-line{padding:7px 8px;border-radius:14px;color:var(--muted);cursor:pointer;
+  font-size:16px;font-weight:600;line-height:1.45;opacity:.55;
+  transition:opacity .25s,color .25s,background .25s,transform .25s;word-break:break-word}
+.lyric-line.near{opacity:.85}
+.lyric-line.active{opacity:1;color:var(--text);font-size:20px;font-weight:800;
+  background:var(--card2);transform:scale(1.02)}
+.lyric-line.active b{color:var(--accent)}
+.lyrics-empty{text-align:center;color:var(--muted);padding:26px 14px;line-height:1.65;font-size:14px}
+.lyrics-empty b{display:block;color:var(--text);font-size:16px;margin-bottom:6px}
+.lyrics-empty code{background:var(--card2);border:1px solid var(--line);
+  border-radius:8px;padding:1px 7px;font-size:13px;color:var(--accent)}
+.lyrics-close{width:100%;margin-top:10px;border:0;border-radius:99px;padding:11px;cursor:pointer;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
+  font-family:inherit;font-size:14.5px;font-weight:800;flex:none}
+@media(max-height:640px){.lyrics-sheet{height:min(82dvh,640px);padding-top:10px}
+  .lyric-line{font-size:15px;padding:5px 8px}.lyric-line.active{font-size:18px}}
+html.light-mode .lyrics-sheet{box-shadow:none!important}
+html.light-mode .lyrics-body{scroll-behavior:auto}
 </style>
 </head>
 <body>
@@ -684,6 +725,7 @@ html.light-mode .eq-sheet{box-shadow:none!important}
       </div>
       <div class="sub-controls">
         <button class="mini-btn" id="sleepBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-5.4-5.4c0-1.81 1.05-3.39 2.58-4.14C12.92 3.04 12.46 3 12 3z"/></svg><span id="sleepLabel">Tidur</span></button>
+        <button class="mini-btn" id="lyricsBtn" aria-label="Lirik lagu">🎤 Lirik</button>
         <button class="theme-open" id="themeOpenBtn">⚙️ Pengaturan</button>
       </div>
     </section>
@@ -729,7 +771,7 @@ html.light-mode .eq-sheet{box-shadow:none!important}
   </nav>
 </div>
 
-<input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple hidden>
+<input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac,.opus,.lrc,.txt" multiple hidden>
 <input type="file" id="folderInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" webkitdirectory hidden>
 <audio id="audio" preload="metadata"></audio>
 <div class="theme-backdrop" id="themeBackdrop"></div>
@@ -813,6 +855,15 @@ html.light-mode .eq-sheet{box-shadow:none!important}
       <button id="updateLaterBtn">Nanti</button>
     </div>
   </div>
+</div>
+<div class="lyrics-backdrop" id="lyricsBackdrop"></div>
+<div class="lyrics-sheet" id="lyricsSheet" role="dialog" aria-label="Lirik lagu">
+  <div class="lyrics-head">
+    <div><h3 id="lyricsTitle">🎤 Lirik</h3><p id="lyricsArtist"></p></div>
+    <span class="lyrics-source" id="lyricsSource" hidden></span>
+  </div>
+  <div class="lyrics-body" id="lyricsBody"></div>
+  <button class="lyrics-close" id="lyricsCloseBtn">Tutup</button>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -909,16 +960,42 @@ function resolveMeta(name,tagTitle,tagArtist,tagAlbum,folderAlbum){
 }
 function current(){return tracks.find(t=>t.id===currentId)||null;}
 
+const pendingLyrics={};
+function lyricBaseName(name){
+  return name.replace(/\.(lrc|txt)$/i,"").toLowerCase();
+}
 function addFiles(files){
-  const audioFiles=[...files].filter(f=>f.type.startsWith("audio/")||/\.(mp3|m4a|ogg|wav|flac)$/i.test(f.name));
+  const allFiles=[...files];
+  for(const f of allFiles){
+    if(!/\.(lrc|txt)$/i.test(f.name))continue;
+    if(f.size>512*1024){toast("File lirik "+f.name+" terlalu besar (maks 512 KB)");continue;}
+    const ext=f.name.toLowerCase().endsWith(".lrc")?"lrc":"txt";
+    f.text().then(text=>{
+      const entry={text,source:ext,name:f.name};
+      pendingLyrics[lyricBaseName(f.name)]=entry;
+      for(const t of tracks){
+        const base=(t.fileName||"").replace(/\.[^.]+$/,"").toLowerCase();
+        if(base&&lyricBaseName(f.name)===base){
+          t.lyricText=text;t.lyricSource=ext;t.lyricName=f.name;
+          delete lyricsCacheJS[t.key];
+          if(lyricsOpen&&t.id===currentId)loadLyricsFor(t);
+        }
+      }
+    }).catch(()=>{});
+  }
+  const audioFiles=allFiles.filter(f=>f.type.startsWith("audio/")||/\.(mp3|m4a|ogg|wav|flac)$/i.test(f.name));
   if(!audioFiles.length){toast("Tidak ada file audio yang dipilih");return;}
   let added=0;
   for(const f of audioFiles){
     const key=f.name+"|"+f.size;
     if(tracks.some(t=>t.key===key))continue;
     const{title,artist}=parseName(f.name);
+    const base=f.name.replace(/\.[^.]+$/,"").toLowerCase();
+    const pend=pendingLyrics[base];
     tracks.push({id:Date.now()+Math.random(),key,url:URL.createObjectURL(f),
-      title,artist,fav:favKeys.has(key)});
+      fileName:f.name,title,artist,fav:favKeys.has(key),
+      lyricText:pend?pend.text:null,lyricSource:pend?pend.source:null,
+      lyricName:pend?pend.name:null});
     added++;
   }
   tracks.sort((a,b)=>a.title.localeCompare(b.title,"id"));
@@ -937,6 +1014,8 @@ function addNativeSongs(list,source){
       // Pindai ulang: segarkan metadata lagu yang sama, jangan dobel.
       dup.fileName=s.name||dup.fileName;
       dup.folderAlbum=s.album||dup.folderAlbum;
+      dup.lyricUri=s.lyricUri||null;dup.lyricName=s.lyricName||null;
+      dup.lyricExt=s.lyricExt||null;dup.lyricSize=s.lyricSize||-1;
       if(s.tagDone||s.title||s.artist||s.albumTag)
         applyTagToTrack(dup,s.title,s.artist,s.albumTag);
       continue;
@@ -946,6 +1025,8 @@ function addNativeSongs(list,source){
       nativeUri:s.nativeUri||null,fileName:s.name||"",
       folderAlbum:s.album||null,tagAlbum:cleanTag(s.albumTag),
       tagTitle:cleanTag(s.title),tagArtist:cleanTag(s.artist),
+      lyricUri:s.lyricUri||null,lyricName:s.lyricName||null,
+      lyricExt:s.lyricExt||null,lyricSize:s.lyricSize||-1,
       title:meta.title,artist:meta.artist,album:meta.album,
       tagDone:!!s.tagDone,fav:favKeys.has(s.key)});
     added++;
@@ -1030,7 +1111,13 @@ window.__nadaTagUpdates=function(json){
   }
   if(currentChanged){
     const t=current();
-    if(t)updateNowPlayingMeta(t);
+    if(t){
+      updateNowPlayingMeta(t);
+      if(lyricsOpen){
+        $("lyricsTitle").textContent="🎤 "+t.title;
+        $("lyricsArtist").textContent=t.artist;
+      }
+    }
   }
   if(changed){
     scheduleTagRender();
@@ -1291,6 +1378,7 @@ function playTrack(id,autoplay){
   }
   updatePlayUI();
   if(currentSkin==="cover")refreshCover();
+  if(lyricsOpen)loadLyricsFor(t);
 }
 function togglePlay(){
   const t=current();
@@ -1333,6 +1421,180 @@ function updatePlayUI(){
     navigator.mediaSession.playbackState=playing?"playing":"paused";
   notifyNative();
 }
+
+/* ===== Lirik LRC karaoke / TXT (offline) =====
+   Sumber: file pendamping senama .lrc/.txt di folder yang sama,
+   lalu lirik tertanam di tag. Tanpa internet, file asli tidak diubah. */
+let lyricsOpen=false,lyricsLines=[],lyricsActiveIdx=-1,lyricsTrackKey=null;
+const lyricsCacheJS={};
+function parseLrc(text){
+  if(!text)return null;
+  let offsetMs=0;
+  const lines=[];
+  const stampRe=/\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  for(const raw of String(text).split(/\r?\n/)){
+    const offsetMatch=raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
+    if(offsetMatch){offsetMs=parseInt(offsetMatch[1],10)||0;continue;}
+    const stamps=[...raw.matchAll(stampRe)];
+    if(!stamps.length)continue;
+    const lyric=raw.replace(stampRe,"").trim();
+    for(const m of stamps){
+      const frac=m[3]?parseInt(m[3],10)/Math.pow(10,m[3].length):0;
+      const time=parseInt(m[1],10)*60+parseInt(m[2],10)+frac;
+      lines.push({time,text:lyric});
+    }
+  }
+  if(!lines.length)return null;
+  // [offset:+500] = lirik tampil 500ms lebih awal.
+  for(const line of lines)line.time=Math.max(0,line.time-offsetMs/1000);
+  lines.sort((a,b)=>a.time-b.time);
+  return lines.filter((line,i)=>i===0
+    ||line.time!==lines[i-1].time||line.text!==lines[i-1].text);
+}
+window.__nadaParseLrc=parseLrc;
+function plainLyricsText(text){
+  // Buang baris metadata LRC ([ti:], [ar:], [offset:] dll) dari teks biasa.
+  return String(text||"").split(/\r?\n/)
+    .filter(line=>!/^\s*\[(ti|ar|al|by|offset|length|re|ve):/i.test(line))
+    .join("\n").trim();
+}
+function lyricsSourceLabel(source){
+  return source==="lrc"?"File .lrc 🎤":source==="txt"?"File .txt"
+    :source==="embedded"?"Tag lagu":"";
+}
+function renderLyrics(t,result){
+  const body=$("lyricsBody"),badge=$("lyricsSource");
+  $("lyricsTitle").textContent="🎤 "+(t?t.title:"Lirik");
+  $("lyricsArtist").textContent=t?t.artist:"";
+  lyricsLines=[];lyricsActiveIdx=-1;
+  body.className="lyrics-body";body.innerHTML="";body.scrollTop=0;
+  body.style.padding="";
+  const text=result&&result.text?result.text:"";
+  const label=lyricsSourceLabel(result&&result.source);
+  badge.hidden=!label;badge.textContent=label;
+  if(!text){
+    const base=t&&t.fileName?t.fileName.replace(/\.[^.]+$/,""):"lagu";
+    const div=document.createElement("div");
+    div.className="lyrics-empty";
+    const b=document.createElement("b");
+    b.textContent="Belum ada lirik untuk lagu ini 🎤";
+    div.appendChild(b);
+    if(result&&result.error){
+      div.appendChild(document.createTextNode(result.error+". "));
+    }
+    div.appendChild(document.createTextNode(
+      "Taruh file lirik senama di folder musik yang sama, misalnya "));
+    const code=document.createElement("code");
+    code.textContent=base+".lrc";
+    div.appendChild(code);
+    div.appendChild(document.createTextNode(
+      " untuk lirik karaoke sinkron, atau "));
+    const code2=document.createElement("code");
+    code2.textContent=base+".txt";
+    div.appendChild(code2);
+    div.appendChild(document.createTextNode(
+      " untuk teks biasa. Lirik tertanam di tag file juga otomatis dibaca."));
+    body.style.padding="14px 6px";
+    body.appendChild(div);
+    return;
+  }
+  const parsed=parseLrc(text);
+  if(parsed){
+    lyricsLines=parsed;
+    parsed.forEach((line,i)=>{
+      const div=document.createElement("div");
+      div.className="lyric-line";
+      div.textContent=line.text||"♪";
+      div.onclick=()=>seekToSeconds(line.time);
+      body.appendChild(div);
+    });
+    updateLyricsSync(true);
+  }else{
+    body.classList.add("plain");
+    body.textContent=plainLyricsText(text);
+  }
+}
+function loadLyricsFor(t){
+  if(!t){
+    renderLyrics(null,{source:"none",text:""});
+    return;
+  }
+  lyricsTrackKey=t.key;
+  $("lyricsTitle").textContent="🎤 "+t.title;
+  $("lyricsArtist").textContent=t.artist;
+  const cached=lyricsCacheJS[t.key];
+  if(cached){renderLyrics(t,cached);return;}
+  if(t.lyricText){
+    const result={source:t.lyricSource||"txt",text:t.lyricText,error:""};
+    lyricsCacheJS[t.key]=result;
+    renderLyrics(t,result);
+    return;
+  }
+  if(t.nativeUri&&window.AndroidBridge&&AndroidBridge.requestLyrics){
+    const body=$("lyricsBody");
+    body.className="lyrics-body";body.innerHTML="";body.style.padding="14px 6px";
+    const div=document.createElement("div");
+    div.className="lyrics-empty";
+    div.textContent="Mencari lirik… 🎤";
+    body.appendChild(div);
+    $("lyricsSource").hidden=true;
+    AndroidBridge.requestLyrics(t.key,t.nativeUri,t.lyricUri||null,
+      t.lyricExt||null,typeof t.lyricSize==="number"?t.lyricSize:-1);
+    return;
+  }
+  renderLyrics(t,{source:"none",text:""});
+}
+window.__nadaLyrics=function(json){
+  let result;
+  try{result=JSON.parse(json);}catch(e){return;}
+  if(!result||!result.key)return;
+  lyricsCacheJS[result.key]=result;
+  const t=current();
+  if(lyricsOpen&&t&&t.key===result.key)renderLyrics(t,result);
+};
+function seekToSeconds(sec){
+  const t=current();if(!t)return;
+  if(t.nativeUri&&window.AndroidBridge&&AndroidBridge.seekNative)
+    AndroidBridge.seekNative(Math.round(sec*1000));
+  else audio.currentTime=sec;
+  setTimeout(()=>updateLyricsSync(true),60);
+}
+function updateLyricsSync(force){
+  if(!lyricsOpen||!lyricsLines.length)return;
+  const pos=currentPosition();
+  let lo=0,hi=lyricsLines.length-1,idx=-1;
+  while(lo<=hi){
+    const mid=(lo+hi)>>1;
+    if(lyricsLines[mid].time<=pos){idx=mid;lo=mid+1;}
+    else hi=mid-1;
+  }
+  if(idx===lyricsActiveIdx&&!force)return;
+  lyricsActiveIdx=idx;
+  const body=$("lyricsBody");
+  [...body.children].forEach((el,i)=>{
+    el.classList.toggle("active",i===idx);
+    el.classList.toggle("near",Math.abs(i-idx)===1);
+  });
+  if(idx>=0&&body.children[idx]){
+    body.children[idx].scrollIntoView({block:"center",
+      behavior:lightMode?"auto":"smooth"});
+  }
+}
+setInterval(()=>{if(lyricsOpen&&isPlaying())updateLyricsSync();},200);
+function openLyrics(){
+  lyricsOpen=true;
+  $("lyricsSheet").classList.add("show");
+  $("lyricsBackdrop").classList.add("show");
+  loadLyricsFor(current());
+}
+function closeLyrics(){
+  lyricsOpen=false;
+  $("lyricsSheet").classList.remove("show");
+  $("lyricsBackdrop").classList.remove("show");
+}
+$("lyricsBtn").onclick=openLyrics;
+$("lyricsCloseBtn").onclick=closeLyrics;
+$("lyricsBackdrop").onclick=closeLyrics;
 
 /* events */
 $("playBtn").onclick=togglePlay;
@@ -1377,7 +1639,7 @@ seek.addEventListener("change",()=>{
     if(t&&t.nativeUri&&window.AndroidBridge)AndroidBridge.seekNative(Math.round(seek.value/1000*d*1000));
     else audio.currentTime=seek.value/1000*d;
   }
-  seeking=false;});
+  seeking=false;setTimeout(()=>updateLyricsSync(true),80);});
 function pickMusicFolder(){
   if(window.AndroidBridge&&AndroidBridge.pickFolder)AndroidBridge.pickFolder();
   else toast("Pilih folder hanya tersedia di aplikasi APK");
