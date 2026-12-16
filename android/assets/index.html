@@ -352,8 +352,8 @@ background:var(--accent);color:#fff;font-size:13px;line-height:22px;display:none
 .theme-colors{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:9px;color:var(--muted);font-size:13px;font-weight:700}
 .theme-close{width:100%;margin-top:12px;border:0;border-radius:99px;padding:11px;cursor:pointer;
 background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-family:inherit;font-size:14.5px;font-weight:800}
-@media(max-height:760px){.theme-opt svg{width:40px;height:40px}.set-label{margin:9px 2px 5px}.light-row,.update-row{padding:8px 12px}}
-@media(max-height:640px){.theme-opt svg{width:36px;height:36px}.theme-sheet{padding-top:9px}.theme-opt small{font-size:10.5px}.set-label{margin:8px 2px 4px}.light-row,.update-row{padding:7px 12px}}
+@media(max-height:760px){.theme-opt svg{width:40px;height:40px}.set-label{margin:9px 2px 5px}.light-row,.update-row,.credit-card{padding:8px 12px}}
+@media(max-height:640px){.theme-opt svg{width:36px;height:36px}.theme-sheet{padding-top:9px}.theme-opt small{font-size:10.5px}.set-label{margin:8px 2px 4px}.light-row,.update-row,.credit-card{padding:7px 12px}.credit-names{font-size:14.5px}}
 /* status bar transparan: header turun sebesar tinggi status bar */
 .app{padding-top:calc(18px + var(--statusbar,0px))!important}
 @media(max-height:760px){.app{padding-top:calc(8px + var(--statusbar,0px))!important}}
@@ -462,6 +462,17 @@ background:var(--card2);border:1px solid var(--line);border-radius:18px;text-ali
 background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
 font:inherit;font-size:13.5px;font-weight:800}
 #checkUpdateBtn:disabled{opacity:.55;cursor:default}
+/* kartu credit pencipta di Pengaturan, di atas bagian Suara agar langsung terlihat */
+.credit-card{display:block;width:100%;margin-top:9px;padding:9px 14px;cursor:pointer;
+background:linear-gradient(135deg,var(--card2),var(--card));color:var(--text);
+border:1.5px solid var(--accent);border-radius:18px;text-align:left;font-family:inherit}
+.credit-card:active{transform:scale(.985)}
+.credit-label{display:block;color:var(--muted);font-size:11.5px;font-weight:700}
+.credit-names{display:block;margin-top:2px;font-size:15.5px;font-weight:800;line-height:1.3}
+.credit-heart{display:inline-block;animation:creditBeat 1.6s ease-in-out infinite}
+@keyframes creditBeat{0%,100%{transform:scale(1)}30%{transform:scale(1.2)}45%{transform:scale(1.05)}}
+.credit-arrow{float:right;color:var(--accent);font-size:20px;font-weight:800;line-height:1.1}
+@media(prefers-reduced-motion:reduce){.credit-heart{animation:none}}
 .update-backdrop{position:fixed;inset:0;background:rgba(10,4,8,.55);z-index:29;
 opacity:0;pointer-events:none;transition:opacity .25s}
 .update-backdrop.show{opacity:1;pointer-events:auto}
@@ -908,7 +919,7 @@ stroke-linecap="round" opacity=".22"/>
 <button id="navStats">📊 Statistik</button>
 </nav>
 </div>
-<input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac,.opus,.lrc,.txt" multiple hidden>
+<input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.ogg,.oga,.wav,.flac,.opus,.aac,.amr,.3gp,.mid,.midi,.m4b,.wma,.lrc,.txt" multiple hidden>
 <input type="file" id="folderInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" webkitdirectory hidden>
 <audio id="audio" preload="metadata"></audio>
 <div class="theme-backdrop" id="themeBackdrop"></div>
@@ -932,6 +943,10 @@ Cover Vibes<small>Warna mengikuti cover lagu 💿</small></button>
 <button class="dot" data-color="purple" style="background:linear-gradient(135deg,#b15cff,#ff5fa2)" aria-label="Tema ungu"></button>
 <button class="dot" data-color="mint" style="background:linear-gradient(135deg,#2fd4a7,#5aa9ff)" aria-label="Tema mint"></button>
 </div>
+<button class="credit-card" id="creditBtn" aria-label="Dibuat oleh Young Jerry dan Airis-chan, ketuk untuk membuka Facebook">
+<span class="credit-label">Dibuat oleh</span>
+<span class="credit-names">Young Jerry <span class="credit-heart">❤️</span> Airis-chan my bini <span class="credit-arrow">›</span></span>
+</button>
 <div class="set-label">🔊 Suara</div>
 <div class="update-row">
 <div><b>🎚️ Equalizer</b><small id="eqNote">Preset Datar</small></div>
@@ -952,7 +967,7 @@ Cover Vibes<small>Warna mengikuti cover lagu 💿</small></button>
 </div>
 <div class="set-label">⬆️ Aplikasi</div>
 <div class="update-row">
-<div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.34</small></div>
+<div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.35</small></div>
 <button id="checkUpdateBtn">Cek Update</button>
 </div>
 <div class="update-row">
@@ -1311,8 +1326,10 @@ if(lyricsOpen&&t.id===currentId)loadLyricsFor(t);
 }
 }).catch(()=>{});
 }
-const audioFiles=allFiles.filter(f=>f.type.startsWith("audio/")||/\.(mp3|m4a|ogg|wav|flac)$/i.test(f.name));
-if(!audioFiles.length){toast("Tidak ada file audio yang dipilih");return;}
+const audioFiles=allFiles.filter(f=>f.type.startsWith("audio/")||/\.(mp3|m4a|ogg|oga|wav|flac|opus|aac|amr|3gp|mid|midi|m4b|wma)$/i.test(f.name)||(!f.type||f.type==="application/octet-stream"));
+const skipped=allFiles.length-audioFiles.length
+-allFiles.filter(f=>/\.(lrc|txt)$/i.test(f.name)).length;
+if(!audioFiles.length){toast("0 lagu terbaca dari "+allFiles.length+" pilihan. Coba pilih file lagu di folder Musik ya");return;}
 let added=0;
 for(const f of audioFiles){
 const key=f.name+"|"+f.size;
@@ -1327,7 +1344,8 @@ lyricName:pend?pend.name:null});
 added++;
 }
 render();
-toast(added?added+" lagu ditambahkan":"Lagu itu sudah ada di playlist");
+toast((added?added+" lagu ditambahkan ♪":"Lagu itu sudah ada di playlist")
++(skipped>0?", "+skipped+" dilewati (bukan audio)":""));
 if(added&&!current())playTrack(sortTracks(tracks,sortMode,stats.plays)[0].id,false);
 }
 function addNativeSongs(list,source,replace){
@@ -1336,7 +1354,8 @@ if(replace){
 const keep=new Set(list.map(x=>x.key));
 const before=tracks.length;
 const cur=current();
-tracks=tracks.filter(t=>!t.nativeUri||keep.has(t.key));
+tracks=tracks.filter(t=>!t.nativeUri||keep.has(t.key)
+||String(t.key).indexOf("pick:")===0);
 removed=before-tracks.length;
 if(cur&&!tracks.some(t=>t.id===cur.id)){
 currentId=null;nativePlaying=false;nativeDuration=0;
@@ -2073,7 +2092,7 @@ const xhr=new XMLHttpRequest();
 xhr.open("GET","https://lrclib.net"+path,true);
 xhr.timeout=12000;
 try{xhr.setRequestHeader("Lrclib-Client",
-"Nada v1.34 (https://github.com/Juliusgtr/nada)");}catch(e){}
+"Nada v1.35 (https://github.com/Juliusgtr/nada)");}catch(e){}
 try{xhr.setRequestHeader("Accept","application/json");}catch(e){}
 xhr.onload=()=>{
 let data=null;
@@ -3222,7 +3241,7 @@ const v=String(AndroidBridge.getVersionName()||"").trim();
 if(v)return v.replace(/^v/i,"");
 }
 }catch(e){}
-return "1.34";
+return "1.35";
 }
 function parseVersion(v){
 const m=String(v||"").trim().replace(/^v/i,"").match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
@@ -3359,6 +3378,13 @@ location.href=url;
 };
 $("updateVersionNote").textContent="Versi terpasang v"+appVersion()+
 " · cek otomatis 1x sehari";
+$("creditBtn").onclick=()=>{
+const url="https://www.facebook.com/profile.php?id=61593763722261";
+try{
+if(window.AndroidBridge&&AndroidBridge.openUrl){AndroidBridge.openUrl(url);return;}
+}catch(e){}
+location.href=url;
+};
 $("copyReportBtn").onclick=()=>{
 const themeName=currentSkin==="devil"?"Black Devil"
 :currentSkin==="cover"?"Cover Vibes":"Airis Kawaii";
