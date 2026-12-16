@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="id.airis.nada"
-    android:versionCode="21"
-    android:versionName="1.20">
+    android:versionCode="27"
+    android:versionName="1.26">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
-    <!-- Internet hanya untuk memuat font anime; musik tetap lokal/offline -->
+    <!-- Internet untuk font anime + cek update rilis publik GitHub; musik tetap lokal/offline -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Equalizer bawaan Android menempel ke sesi pemutar Nada sendiri;
+         izin normal, tanpa pop-up, tidak mengubah volume HP -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Pindai musik otomatis di HP -->
 
     <application
