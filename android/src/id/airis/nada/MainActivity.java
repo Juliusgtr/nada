@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
     private static final int FOLDER_REQUEST = 1002;
     private static final int BACKUP_EXPORT_REQUEST = 1003;
     private static final int BACKUP_IMPORT_REQUEST = 1004;
+    private static final int SONG_PICKER_REQUEST = 1005;
     private static final int PERMISSION_REQUEST = 2001;
     private static MainActivity instance;
 
@@ -238,9 +239,13 @@ public class MainActivity extends Activity {
                 fileCallback = callback;
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("audio/*");
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "audio/*", "application/octet-stream",
+                        "application/ogg", "text/plain"});
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                 try {
                     startActivityForResult(
                             Intent.createChooser(intent, "Pilih lagu"),
@@ -628,11 +633,26 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openUrl(final String url) {
-            // Hanya halaman/aset rilis Nada di GitHub yang boleh dibuka.
-            if (url == null || !url.startsWith(
-                    "https://github.com/Juliusgtr/nada/")) return;
+            // Hanya halaman/aset rilis Nada di GitHub dan profil Facebook
+            // pencipta (kartu credit) yang boleh dibuka.
+            final boolean facebookProfile = url != null && url.equals(
+                    "https://www.facebook.com/profile.php?id=61593763722261");
+            if (!facebookProfile && (url == null || !url.startsWith(
+                    "https://github.com/Juliusgtr/nada/"))) return;
             runOnUiThread(new Runnable() {
                 @Override public void run() {
+                    if (facebookProfile) {
+                        // Aplikasi Facebook dulu bila terpasang.
+                        try {
+                            Intent fb = new Intent(Intent.ACTION_VIEW,
+                                    Uri.parse(url));
+                            fb.setPackage("com.facebook.katana");
+                            startActivity(fb);
+                            return;
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    // Cadangan: browser / aplikasi lain yang bisa membuka.
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW,
                                 Uri.parse(url)));
@@ -715,7 +735,8 @@ public class MainActivity extends Activity {
                     + (lowRam ? " (perangkat RAM rendah)" : "") + "\n"
                     + "Jumlah lagu: " + Math.max(0, songCount) + "\n"
                     + "Tema aktif: " + (theme == null || theme.isEmpty()
-                            ? "tidak diketahui" : theme);
+                            ? "tidak diketahui" : theme)
+                    + lastPickReportLine();
         }
 
         @JavascriptInterface
@@ -736,6 +757,7 @@ public class MainActivity extends Activity {
         public void refreshFolder() {
             final String saved = prefs().getString("folder_uri", null);
             if (saved == null) {
+                if (loadPickedSongs(true)) return;
                 evalJs("window.__nadaFolderError && "
                         + "window.__nadaFolderError("
                         + JSONObject.quote("Belum ada folder musik. "
@@ -923,7 +945,8 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean hasFolder() {
-            return prefs().getString("folder_uri", null) != null;
+            return prefs().getString("folder_uri", null) != null
+                    || !pickedSongUris().isEmpty();
         }
     }
 
@@ -934,11 +957,18 @@ public class MainActivity extends Activity {
     private void openSongFilePicker() {
         Intent fileIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         fileIntent.addCategory(Intent.CATEGORY_OPENABLE);
-        fileIntent.setType("audio/*");
+        // Longgar: HP lama sering melaporkan lagu (opus dll) sebagai
+        // octet-stream/tanpa MIME; saringan audio/* saja menyembunyikan
+        // atau menolaknya. Penyaringan akhir di handlePickedSongs().
+        fileIntent.setType("*/*");
+        fileIntent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "audio/*", "application/octet-stream",
+                "application/ogg"});
         fileIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        fileIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        fileIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try {
-            startActivityForResult(fileIntent, FILE_CHOOSER_REQUEST);
+            startActivityForResult(fileIntent, SONG_PICKER_REQUEST);
             Toast.makeText(this,
                     "Pilih lagu-lagumu, bisa banyak sekaligus ya",
                     Toast.LENGTH_LONG).show();
@@ -948,7 +978,7 @@ public class MainActivity extends Activity {
         }
         try {
             startActivityForResult(Intent.createChooser(
-                    fileIntent, "Pilih lagu"), FILE_CHOOSER_REQUEST);
+                    fileIntent, "Pilih lagu"), SONG_PICKER_REQUEST);
             Toast.makeText(this,
                     "Pilih lagu-lagumu, bisa banyak sekaligus ya",
                     Toast.LENGTH_LONG).show();
@@ -1252,6 +1282,9 @@ public class MainActivity extends Activity {
     }
 
     private void loadSavedFolder() {
+        // Lagu pilihan pemilih file (Android <8) dimuat lagi persisten,
+        // ada atau tidak ada folder SAF.
+        loadPickedSongs(false);
         String saved = prefs().getString("folder_uri", null);
         if (saved == null) return;
         Uri treeUri = Uri.parse(saved);
@@ -1665,7 +1698,341 @@ public class MainActivity extends Activity {
                 || lower.endsWith(".wav") || lower.endsWith(".flac")
                 || lower.endsWith(".aac") || lower.endsWith(".amr")
                 || lower.endsWith(".3gp") || lower.endsWith(".mid")
-                || lower.endsWith(".midi") || lower.endsWith(".opus");
+                || lower.endsWith(".mid")
+                || lower.endsWith(".midi") || lower.endsWith(".opus")
+                || lower.endsWith(".oga") || lower.endsWith(".m4b")
+                || lower.endsWith(".wma") || lower.endsWith(".aif")
+                || lower.endsWith(".aiff") || lower.endsWith(".caf")
+                || lower.endsWith(".dsf") || lower.endsWith(".dff");
+    }
+
+    // ---------- pemilih lagu Android <8 (file, bukan folder) ----------
+    // Akar bug Fuyutsuki (v1.34): pemilih native dibuka dari tombol
+    // Pilih Folder, tetapi hasilnya hanya diteruskan ke callback
+    // WebView yang kosong pada jalur itu, jadi pilihan dibuang diam-
+    // diam dan playlist tetap 0. Jalur ini sekarang menangani hasil
+    // sendiri: terima semua bentuk intent lama, saring longgar,
+    // simpan persisten, dan selalu beri kabar jumlahnya.
+
+    private String lastPickReportLine() {
+        String r = prefs().getString("last_pick_report", null);
+        return r == null || r.isEmpty() ? "" : "\nPemilih terakhir: " + r;
+    }
+
+    private ArrayList<String> pickedSongUris() {
+        ArrayList<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(
+                    prefs().getString("picked_songs", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String u = a.optString(i, "");
+                if (!u.isEmpty() && !out.contains(u)) out.add(u);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private void savePickedSongUris(ArrayList<String> uris) {
+        JSONArray a = new JSONArray();
+        for (String u : uris) a.put(u);
+        prefs().edit().putString("picked_songs", a.toString()).apply();
+    }
+
+    /** Semua URI dari hasil pemilih, bentuk lama apa pun. */
+    private ArrayList<Uri> extractPickedUris(Intent data,
+            StringBuilder kind) {
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (data == null) { kind.append("tanpa-data"); return uris; }
+        try {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    ClipData.Item item = clip.getItemAt(i);
+                    if (item == null) continue;
+                    if (item.getUri() != null) addUri(uris, item.getUri());
+                    Intent inner = item.getIntent();
+                    if (inner != null && inner.getData() != null) {
+                        addUri(uris, inner.getData());
+                    }
+                }
+                if (!uris.isEmpty()) kind.append("clipdata");
+            }
+        } catch (Throwable ignored) {
+        }
+        if (data.getData() != null) {
+            addUri(uris, data.getData());
+            if (kind.length() == 0) kind.append("data-tunggal");
+        }
+        try {
+            Bundle extras = data.getExtras();
+            if (extras != null) {
+                for (String key : extras.keySet()) {
+                    Object v = extras.get(key);
+                    int before = uris.size();
+                    collectUris(v, uris);
+                    if (uris.size() > before && kind.length() == 0) {
+                        kind.append("extras:").append(key);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (kind.length() == 0) kind.append("kosong");
+        return uris;
+    }
+
+    private void addUri(ArrayList<Uri> uris, Uri uri) {
+        if (uri != null && !uris.contains(uri)) uris.add(uri);
+    }
+
+    private void collectUris(Object v, ArrayList<Uri> uris) {
+        if (v instanceof Uri) {
+            addUri(uris, (Uri) v);
+        } else if (v instanceof Uri[]) {
+            for (Uri u : (Uri[]) v) addUri(uris, u);
+        } else if (v instanceof Iterable) {
+            for (Object o : (Iterable<?>) v) collectUris(o, uris);
+        } else if (v instanceof Intent
+                && ((Intent) v).getData() != null) {
+            addUri(uris, ((Intent) v).getData());
+        }
+    }
+
+    /** Nama/MIME/ukuran/waktu satu dokumen; semua boleh gagal. */
+    private DirEntry describePicked(Uri uri) {
+        String name = null;
+        long size = -1, mtime = 0;
+        String mime = null;
+        try { mime = getContentResolver().getType(uri); }
+        catch (Throwable ignored) {}
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri, null, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int ni = cursor.getColumnIndex(
+                        android.provider.OpenableColumns.DISPLAY_NAME);
+                if (ni >= 0 && !cursor.isNull(ni)) name = cursor.getString(ni);
+                int si = cursor.getColumnIndex(
+                        android.provider.OpenableColumns.SIZE);
+                if (si >= 0 && !cursor.isNull(si)) size = cursor.getLong(si);
+                int mi = cursor.getColumnIndex(
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                if (mi >= 0 && !cursor.isNull(mi)) mtime = cursor.getLong(mi);
+                int ti = cursor.getColumnIndex(
+                        DocumentsContract.Document.COLUMN_MIME_TYPE);
+                if (mime == null && ti >= 0 && !cursor.isNull(ti)) {
+                    mime = cursor.getString(ti);
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { if (cursor != null) cursor.close(); }
+            catch (Throwable ignored) {}
+        }
+        if (name == null || name.isEmpty()) {
+            String seg = uri.getLastPathSegment();
+            name = seg == null || seg.isEmpty() ? "Lagu" : seg;
+            int slash = name.lastIndexOf('/');
+            if (slash >= 0 && slash + 1 < name.length()) {
+                name = name.substring(slash + 1);
+            }
+        }
+        return new DirEntry(uri.toString(), name, mime, size, mtime);
+    }
+
+    /** null = diterima; selain itu alasan penolakan singkat. */
+    private String pickedRejectReason(String name, String mime) {
+        String lower = name == null ? "" : name.toLowerCase();
+        if (lower.endsWith(".lrc") || lower.endsWith(".txt")) {
+            return "file lirik";
+        }
+        if (isAudio(name == null ? "" : name, mime)) return null;
+        String m = mime == null ? "" : mime.toLowerCase();
+        // MIME tak dikenal/kosong + ekstensi tak dikenal: coba terima,
+        // gagal putar ditangani pesan saat diputar, bukan hilang diam.
+        boolean vagueMime = m.isEmpty()
+                || m.equals("application/octet-stream")
+                || m.equals("*/*");
+        int dot = lower.lastIndexOf('.');
+        String ext = dot >= 0 ? lower.substring(dot + 1) : "";
+        boolean knownNonAudio = ext.matches(
+                "jpg|jpeg|png|gif|webp|bmp|mp4|mkv|webm|avi|mov|pdf"
+                + "|doc|docx|xls|xlsx|ppt|pptx|zip|rar|7z|apk|html|htm");
+        if (vagueMime && !knownNonAudio) return null;
+        if (m.startsWith("image/") || m.startsWith("video/")
+                || m.startsWith("text/")) return "bukan audio (" + m + ")";
+        return "format tak dikenal"
+                + (ext.isEmpty() ? "" : " ." + ext);
+    }
+
+    private JSONObject pickedSongJson(Uri uri, DirEntry d,
+            ArrayList<TagJob> jobs) throws Exception {
+        String key = "pick:" + uri.toString();
+        JSONObject song = new JSONObject();
+        song.put("key", key);
+        song.put("name", d.name);
+        song.put("nativeUri", uri.toString());
+        song.put("mtime", d.mtime);
+        String cacheKey = uri.toString() + "|" + d.size + "|" + d.mtime;
+        JSONObject cached;
+        synchronized (tagLock) {
+            cached = tagCacheLocked().get(cacheKey);
+        }
+        if (cached != null) {
+            String t = cached.optString("t", null);
+            String a = cached.optString("a", null);
+            String al = cached.optString("al", null);
+            if (t != null && !t.isEmpty()) song.put("title", t);
+            if (a != null && !a.isEmpty()) song.put("artist", a);
+            if (al != null && !al.isEmpty()) song.put("albumTag", al);
+            song.put("tagDone", true);
+        } else if (jobs != null) {
+            jobs.add(new TagJob(tagGeneration, key,
+                    uri.toString(), cacheKey));
+        }
+        return song;
+    }
+
+    /** Muat ulang lagu pilihan tersimpan; true bila ada. */
+    private boolean loadPickedSongs(boolean announce) {
+        ArrayList<String> saved = pickedSongUris();
+        if (saved.isEmpty()) return false;
+        final ArrayList<String> uris = saved;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                JSONArray array = new JSONArray();
+                ArrayList<TagJob> jobs = new ArrayList<>();
+                int unreadable = 0;
+                for (String u : uris) {
+                    try {
+                        Uri uri = Uri.parse(u);
+                        array.put(pickedSongJson(uri,
+                                describePicked(uri), jobs));
+                    } catch (Throwable e) {
+                        unreadable++;
+                    }
+                }
+                if (array.length() > 0) {
+                    sendSongs(array, announce ? "picked" : "cache", false);
+                    enqueueTagJobs(tagGeneration, jobs);
+                }
+                if (announce) {
+                    String msg = array.length() + " lagu pilihan dimuat ♪"
+                            + (unreadable > 0 ? ", " + unreadable
+                                    + " tidak terbaca" : "");
+                    evalJs("window.__nadaScanStatus && "
+                            + "window.__nadaScanStatus("
+                            + JSONObject.quote(msg) + ")");
+                }
+            }
+        }).start();
+        return true;
+    }
+
+    private void handlePickedSongs(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            prefs().edit().putString("last_pick_report",
+                    "API " + Build.VERSION.SDK_INT
+                    + ", dibatalkan pengguna").apply();
+            return;
+        }
+        StringBuilder kind = new StringBuilder();
+        final ArrayList<Uri> picked = extractPickedUris(data, kind);
+        final String intentKind = kind.toString();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                JSONArray array = new JSONArray();
+                ArrayList<TagJob> jobs = new ArrayList<>();
+                ArrayList<String> saved = pickedSongUris();
+                int accepted = 0, grantOk = 0, grantFail = 0;
+                LinkedHashMap<String, Integer> rejected =
+                        new LinkedHashMap<>();
+                for (Uri uri : picked) {
+                    DirEntry d = describePicked(uri);
+                    String reason = pickedRejectReason(d.name, d.mime);
+                    if (reason != null) {
+                        Integer n = rejected.get(reason);
+                        rejected.put(reason, n == null ? 1 : n + 1);
+                        continue;
+                    }
+                    try {
+                        getContentResolver().takePersistableUriPermission(
+                                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        grantOk++;
+                    } catch (Throwable e) {
+                        // Sebagian pemilih lama tidak memberi izin
+                        // persisten: lagu tetap masuk sesi ini, dan
+                        // kegagalannya dilaporkan, bukan diam.
+                        grantFail++;
+                    }
+                    try {
+                        array.put(pickedSongJson(uri, d, jobs));
+                        accepted++;
+                        if (!saved.contains(uri.toString())) {
+                            saved.add(uri.toString());
+                        }
+                    } catch (Throwable e) {
+                        Integer n = rejected.get("tidak terbaca");
+                        rejected.put("tidak terbaca",
+                                n == null ? 1 : n + 1);
+                    }
+                }
+                int rejectedTotal = 0;
+                StringBuilder reasons = new StringBuilder();
+                for (Map.Entry<String, Integer> e : rejected.entrySet()) {
+                    rejectedTotal += e.getValue();
+                    if (reasons.length() > 0) reasons.append(", ");
+                    reasons.append(e.getValue()).append(" ")
+                            .append(e.getKey());
+                }
+                if (accepted > 0) {
+                    savePickedSongUris(saved);
+                    sendSongs(array, "picked", false);
+                    enqueueTagJobs(tagGeneration, jobs);
+                }
+                String report = "API " + Build.VERSION.SDK_INT
+                        + ", jenis " + intentKind
+                        + ", dipilih " + picked.size()
+                        + ", diterima " + accepted
+                        + ", ditolak " + rejectedTotal
+                        + (reasons.length() > 0
+                                ? " (" + reasons + ")" : "")
+                        + ", izin permanen " + grantOk + "/"
+                        + (grantOk + grantFail);
+                prefs().edit().putString("last_pick_report", report)
+                        .apply();
+                final String msg;
+                if (accepted > 0) {
+                    msg = accepted + " lagu ditambahkan ♪"
+                            + (rejectedTotal > 0 ? ", " + rejectedTotal
+                                    + " dilewati (" + reasons + ")" : "")
+                            + (grantFail > 0 ? ". Sebagian izin tidak "
+                                    + "permanen, pilih lagi bila hilang "
+                                    + "setelah aplikasi ditutup" : "");
+                } else if (picked.isEmpty()) {
+                    msg = "Tidak ada lagu yang terbaca dari pemilih. "
+                            + "Coba lagi dan pilih file lagu di folder "
+                            + "Musik ya";
+                } else {
+                    msg = "0 lagu terbaca dari " + picked.size()
+                            + " pilihan (" + reasons + "). Coba pilih "
+                            + "file lagu di folder Musik ya";
+                }
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(MainActivity.this, msg,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+                evalJs("window.__nadaScanStatus && "
+                        + "window.__nadaScanStatus("
+                        + JSONObject.quote(msg) + ")");
+                if (accepted == 0) {
+                    sendFolderError(msg);
+                }
+            }
+        }).start();
     }
 
 
@@ -1890,16 +2257,21 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        if (requestCode == SONG_PICKER_REQUEST) {
+            handlePickedSongs(resultCode, data);
+            return;
+        }
         if (requestCode != FILE_CHOOSER_REQUEST || fileCallback == null) return;
         Uri[] results = null;
         if (resultCode == RESULT_OK && data != null) {
-            List<Uri> uris = new ArrayList<>();
-            if (data.getClipData() != null) {
-                for (int i = 0; i < data.getClipData().getItemCount(); i++) {
-                    uris.add(data.getClipData().getItemAt(i).getUri());
+            StringBuilder kind = new StringBuilder();
+            List<Uri> uris = extractPickedUris(data, kind);
+            for (Uri uri : uris) {
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Throwable ignored) {
                 }
-            } else if (data.getData() != null) {
-                uris.add(data.getData());
             }
             if (!uris.isEmpty()) results = uris.toArray(new Uri[0]);
         }
