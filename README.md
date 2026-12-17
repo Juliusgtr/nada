@@ -1,6 +1,6 @@
 # Nada♪ — Pemutar Musik Ringan Airis-chan
 
-Pemutar musik lokal untuk Android yang sangat ringan, hanya **174 KB** (versi terbaru **v1.46**), dengan tampilan pastel anime Airis-chan.
+Pemutar musik lokal untuk Android yang sangat ringan, hanya **174 KB** (versi terbaru **v1.47**), dengan tampilan pastel anime Airis-chan.
 
 - **Android 7.0 ke atas**, HP 32-bit maupun 64-bit bisa
 - Musik dibaca dari **folder yang kamu pilih sendiri**; pilihan **Pindai Semua Lagu di HP** tersedia di Pengaturan, bawaan mati, izin hanya diminta saat kamu menyalakannya
@@ -39,7 +39,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **174 KB** (versi te
 - **Cek update dari dalam aplikasi** 🔔 pemberitahuan bila ada versi baru (maksimal 1x sehari) plus tombol manual Cek Update
 - **Mode Ringan** 🍃 otomatis aktif di Android lama dan HP RAM kecil agar tetap smooth, bisa juga dinyalakan manual
 - Playlist langsung tampil dari cache, pindai ulang di latar belakang; banner jelas bila izin folder dicabut atau SD dilepas
-- Gambar WebP ringan: ukuran aplikasi turun dari 250 KB ke 142 KB (v1.46: 174 KB dengan Queue, M3U, ReplayGain, dan Pindai Semua) tanpa memangkas fitur
+- Gambar WebP ringan: ukuran aplikasi turun dari 250 KB ke 142 KB (v1.47: 174 KB dengan Queue, M3U, ReplayGain, dan Pindai Semua) tanpa memangkas fitur
 - Notifikasi pemutaran beranimasi Airis-chan dan widget layar utama
 - Statistik dengar dan lencana
 - Menu utama terkunci rapi, playlist bisa di-scroll, tampilan pas di layar pendek maupun panjang
@@ -47,7 +47,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **174 KB** (versi te
 
 ## Cara instal
 
-1. Unduh `Nada-v1.46.apk` dari halaman **Releases** repositori ini (https://github.com/Juliusgtr/nada/releases/tag/v1.46), atau dari Gofile: https://gofile.io/d/TYbrkKce
+1. Unduh `Nada-v1.47.apk` dari halaman **Releases** repositori ini (https://github.com/Juliusgtr/nada/releases/tag/v1.47), atau dari Gofile: https://gofile.io/d/TYbrkKce
 2. Ketuk file APK untuk menginstal.
 3. Bila muncul peringatan Play Protect (wajar untuk aplikasi di luar Play Store), ketuk **Detail selengkapnya > Tetap instal**. Jangan matikan Play Protect.
 4. Buka Nada, masuk menu **Playlist**, ketuk **📁 Pilih Folder Musik**, lalu pilih folder yang berisi lagu-lagumu.
