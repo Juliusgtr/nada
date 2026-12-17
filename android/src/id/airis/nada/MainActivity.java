@@ -17,6 +17,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.media.PlaybackParams;
 import android.media.audiofx.Equalizer;
 import android.os.PowerManager;
 import android.net.Uri;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
     private static final int BACKUP_IMPORT_REQUEST = 1004;
     private static final int SONG_PICKER_REQUEST = 1005;
     private static final int PERMISSION_REQUEST = 2001;
+    private static final int SCAN_PERMISSION_REQUEST = 2002;
     private static MainActivity instance;
 
     private WebView webView;
@@ -87,6 +89,9 @@ public class MainActivity extends Activity {
     private int equalizerSession = -1;
     private final int[] eqLevelsDb = {0, 0, 0, 0, 0};
     private String pendingExportJson = null;
+    private String pendingExportCallback = "__nadaBackupExported";
+    private volatile float playbackSpeed = 1f;
+    private volatile float replayGainVolume = 1f;
     private volatile String lastPlaybackFailure = null;
 
     // Tag judul/artis/album: dibaca latar belakang bertahap setelah
@@ -301,8 +306,9 @@ public class MainActivity extends Activity {
     }
 
     // ---------- izin ----------
-    // Nada tidak meminta izin penyimpanan sama sekali. Musik hanya dibaca
-    // dari folder spesifik yang dipilih pengguna (izin folder Android).
+    // Bawaan Nada tidak meminta izin penyimpanan: musik dibaca dari
+    // folder spesifik pilihan pengguna (SAF). Satu-satunya pengecualian
+    // Pindai Semua Lagu, pilihan bawaan mati, izin saat toggle diketuk.
     private void requestNeededPermissions() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
                 Manifest.permission.POST_NOTIFICATIONS)
@@ -833,12 +839,39 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setNativeVolume(final float volume) {
+            setReplayGainVolume(volume);
+        }
+
+        /** Volume ReplayGain (0..1): disimpan agar lagu berikutnya
+         *  memakai gain yang sama, diterapkan ke pemutar sekarang. */
+        @JavascriptInterface
+        public void setReplayGainVolume(final float volume) {
+            float v = volume;
+            if (!(v >= 0f && v <= 1f)) v = 1f;
+            replayGainVolume = v;
+            final float apply = v;
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    try { if (player != null) player.setVolume(volume, volume); }
+                    try { if (player != null) player.setVolume(apply, apply); }
                     catch (Exception ignored) {}
                 }
             });
+        }
+
+        /** Baca metadata satu lagu sekarang (durasi/bitrate/ReplayGain),
+         *  mis. lagu hasil Pindai Semua yang belum pernah dibaca tag-nya. */
+        @JavascriptInterface
+        public void requestTag(final String key, final String uri) {
+            if (key == null || uri == null) return;
+            try {
+                tagPriorityUri = uri;
+                ArrayList<TagJob> jobs = new ArrayList<>();
+                jobs.add(new TagJob(tagGeneration, key, uri,
+                        uri + "|meta142"));
+                enqueueTagJobs(tagGeneration, jobs);
+            } catch (Throwable ignored) {
+                // Gagal baca metadata tidak boleh mengganggu putar lagu.
+            }
         }
 
         @JavascriptInterface
@@ -875,6 +908,7 @@ public class MainActivity extends Activity {
             // Simpan satu file JSON lewat pemilih simpan Android (SAF):
             // tanpa izin penyimpanan, user memilih sendiri lokasinya.
             pendingExportJson = json == null ? "" : json;
+            pendingExportCallback = "__nadaBackupExported";
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     try {
@@ -892,6 +926,42 @@ public class MainActivity extends Activity {
                     }
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void exportM3u(final String text, final String filename) {
+            // Simpan playlist .m3u8 lewat pemilih simpan Android (SAF):
+            // tanpa izin penyimpanan, user memilih sendiri lokasinya.
+            pendingExportJson = text == null ? "" : text;
+            pendingExportCallback = "__nadaM3uExported";
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("audio/x-mpegurl");
+                        intent.putExtra(Intent.EXTRA_TITLE,
+                                filename == null || filename.isEmpty()
+                                        ? "Playlist-Nada.m3u8" : filename);
+                        startActivityForResult(intent, BACKUP_EXPORT_REQUEST);
+                    } catch (Throwable e) {
+                        pendingExportJson = null;
+                        evalJs("window.__nadaM3uExported && "
+                                + "window.__nadaM3uExported(false)");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setPlaybackSpeed(final float speed) {
+            // Kecepatan 0,5-2x; disimpan dan ditempel ke pemutar
+            // sekarang + lagu berikutnya. Gagal = tetap 1x, lagu jalan.
+            float v = speed;
+            if (!(v >= 0.5f && v <= 2f)) v = 1f;
+            playbackSpeed = v;
+            final MediaPlayer mp = player;
+            if (mp != null) applyPlaybackSpeed(mp);
         }
 
         @JavascriptInterface
@@ -915,6 +985,42 @@ public class MainActivity extends Activity {
                     }
                 }
             });
+        }
+
+
+        /** Pindai Semua Lagu di HP (pilihan, bawaan mati). Izin hanya
+         *  diminta bila fromTap; saat buka aplikasi tanpa izin yang
+         *  sudah diberikan, tidak ada pop-up dan tidak ada pindaian. */
+        @JavascriptInterface
+        public void requestScanAll(final boolean fromTap) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    String perm = Build.VERSION.SDK_INT >= 33
+                            ? Manifest.permission.READ_MEDIA_AUDIO
+                            : Manifest.permission.READ_EXTERNAL_STORAGE;
+                    if (checkSelfPermission(perm)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        prefs().edit().putBoolean("scan_all", true).apply();
+                        scanAllSongs();
+                    } else if (fromTap) {
+                        requestPermissions(new String[]{perm},
+                                SCAN_PERMISSION_REQUEST);
+                    } else {
+                        prefs().edit().putBoolean("scan_all", false).apply();
+                        evalJs("window.__nadaScanDenied && "
+                                + "window.__nadaScanDenied("
+                                + JSONObject.quote("Izin pindai semua sudah "
+                                        + "dicabut, jadi mati lagi. Folder "
+                                        + "musik pilihanmu tetap jalan ♪")
+                                + ")");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setScanAll(boolean on) {
+            prefs().edit().putBoolean("scan_all", on).apply();
         }
 
         @JavascriptInterface
@@ -1060,6 +1166,17 @@ public class MainActivity extends Activity {
         openFd = null;
     }
 
+    private void applyPlaybackSpeed(MediaPlayer mp) {
+        try {
+            if (mp == null) return;
+            PlaybackParams params = new PlaybackParams();
+            params.setSpeed(playbackSpeed);
+            mp.setPlaybackParams(params);
+        } catch (Throwable ignored) {
+            // HP lama/format tertentu menolak: putar normal 1x.
+        }
+    }
+
     private void startPlayback(final int generation, final String uri,
             final boolean autoplay, final int attempt) {
         try {
@@ -1083,6 +1200,9 @@ public class MainActivity extends Activity {
                     if (generation != playGeneration || p != player) return;
                     closeFd();
                     // EQ ditempel sebelum bunyi pertama; gagal = tetap putar.
+                    applyPlaybackSpeed(p);
+                    try { p.setVolume(replayGainVolume, replayGainVolume); }
+                    catch (Throwable ignored) {}
                     if (!applyEqualizer(p)) {
                         evalJs("window.__nadaEqFailed && window.__nadaEqFailed()");
                     }
@@ -1166,6 +1286,122 @@ public class MainActivity extends Activity {
             evalJs("window.__nadaNativeError && window.__nadaNativeError("
                     + JSONObject.quote(reason) + ")");
         }
+    }
+
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode,
+            String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions,
+                grantResults);
+        if (requestCode != SCAN_PERMISSION_REQUEST) return;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            prefs().edit().putBoolean("scan_all", true).apply();
+            scanAllSongs();
+        } else {
+            prefs().edit().putBoolean("scan_all", false).apply();
+            evalJs("window.__nadaScanDenied && window.__nadaScanDenied("
+                    + JSONObject.quote("Izin ditolak, tidak apa-apa. "
+                            + "Folder musik pilihanmu tetap jalan ♪")
+                    + ")");
+        }
+    }
+
+    /** Baca semua audio dari MediaStore (judul/artis/album/durasi/uri)
+     *  di latar belakang; hasil digabung+didedupe di sisi JS. */
+    private void scanAllSongs() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                JSONArray array = new JSONArray();
+                try {
+                    boolean hasRel = Build.VERSION.SDK_INT >= 29;
+                    String[] projection = hasRel
+                            ? new String[]{
+                                    MediaStore.Audio.Media._ID,
+                                    MediaStore.Audio.Media.TITLE,
+                                    MediaStore.Audio.Media.ARTIST,
+                                    MediaStore.Audio.Media.ALBUM,
+                                    MediaStore.Audio.Media.DURATION,
+                                    MediaStore.Audio.Media.DISPLAY_NAME,
+                                    MediaStore.Audio.Media.DATE_MODIFIED,
+                                    MediaStore.Audio.Media.RELATIVE_PATH}
+                            : new String[]{
+                                    MediaStore.Audio.Media._ID,
+                                    MediaStore.Audio.Media.TITLE,
+                                    MediaStore.Audio.Media.ARTIST,
+                                    MediaStore.Audio.Media.ALBUM,
+                                    MediaStore.Audio.Media.DURATION,
+                                    MediaStore.Audio.Media.DISPLAY_NAME,
+                                    MediaStore.Audio.Media.DATE_MODIFIED};
+                    Cursor c = getContentResolver().query(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            projection,
+                            MediaStore.Audio.Media.MIME_TYPE + " LIKE ? AND "
+                                    + MediaStore.Audio.Media.DURATION + " > 0",
+                            new String[]{"audio/%"},
+                            MediaStore.Audio.Media.TITLE + " ASC");
+                    if (c != null) {
+                        try {
+                            int iId = c.getColumnIndexOrThrow(
+                                    MediaStore.Audio.Media._ID);
+                            int iTitle = c.getColumnIndex(
+                                    MediaStore.Audio.Media.TITLE);
+                            int iArtist = c.getColumnIndex(
+                                    MediaStore.Audio.Media.ARTIST);
+                            int iAlbum = c.getColumnIndex(
+                                    MediaStore.Audio.Media.ALBUM);
+                            int iDur = c.getColumnIndex(
+                                    MediaStore.Audio.Media.DURATION);
+                            int iName = c.getColumnIndex(
+                                    MediaStore.Audio.Media.DISPLAY_NAME);
+                            int iMtime = c.getColumnIndex(
+                                    MediaStore.Audio.Media.DATE_MODIFIED);
+                            int iRel = hasRel ? c.getColumnIndex(
+                                    MediaStore.Audio.Media.RELATIVE_PATH) : -1;
+                            while (c.moveToNext() && array.length() < 20000) {
+                                long id = c.getLong(iId);
+                                Uri uri = ContentUris.withAppendedId(
+                                        MediaStore.Audio.Media
+                                                .EXTERNAL_CONTENT_URI, id);
+                                JSONObject song = new JSONObject();
+                                song.put("key", "scan:" + id);
+                                song.put("name", iName >= 0
+                                        ? c.getString(iName) : "");
+                                if (iTitle >= 0 && c.getString(iTitle) != null)
+                                    song.put("title", c.getString(iTitle));
+                                if (iArtist >= 0 && c.getString(iArtist) != null)
+                                    song.put("artist", c.getString(iArtist));
+                                if (iAlbum >= 0 && c.getString(iAlbum) != null)
+                                    song.put("albumTag", c.getString(iAlbum));
+                                song.put("nativeUri", uri.toString());
+                                song.put("durationMs",
+                                        iDur >= 0 ? c.getLong(iDur) : 0);
+                                song.put("mtime", iMtime >= 0
+                                        ? c.getLong(iMtime) * 1000L : 0);
+                                if (iRel >= 0 && c.getString(iRel) != null)
+                                    song.put("relPath", c.getString(iRel));
+                                song.put("source", "scan");
+                                song.put("tagDone", true);
+                                array.put(song);
+                            }
+                        } finally {
+                            c.close();
+                        }
+                    }
+                } catch (Throwable e) {
+                    evalJs("window.__nadaScanDenied && "
+                            + "window.__nadaScanDenied("
+                            + JSONObject.quote("Pindai semua gagal dibaca. "
+                                    + "Folder musik pilihanmu tetap jalan ♪")
+                            + ")");
+                    return;
+                }
+                evalJs("window.__nadaScanSongs && window.__nadaScanSongs("
+                        + JSONObject.quote(array.toString()) + ")");
+            }
+        }).start();
     }
 
     private void evalJs(final String script) {
@@ -1398,6 +1634,10 @@ public class MainActivity extends Activity {
 
     /** Simpan cache; dipanggil sambil memegang tagLock, dibatasi frekuensinya. */
     private void saveTagCacheLocked(boolean force) {
+        // v1.43 crash startup: pekerja kedua bisa sampai sini sebelum
+        // tagCache pernah dimuat (requestTag satu lagu saat buka).
+        // Inisialisasi dulu, jangan pernah NPE di thread pekerja.
+        tagCacheLocked();
         long now = System.currentTimeMillis();
         if (!force && now - tagCacheSavedAt < 5000) return;
         tagCacheSavedAt = now;
@@ -1449,7 +1689,9 @@ public class MainActivity extends Activity {
         if (jobs.isEmpty()) return;
         synchronized (tagLock) {
             if (generation != tagGeneration) return;
-            tagQueue.clear();
+            // Jangan hapus antrean: requestTag satu lagu tidak boleh
+            // membatalkan pembacaan tag folder yang sedang berjalan.
+            // Pekerjaan generasi lama dibuang takeTagJob sendiri.
             tagQueue.addAll(jobs);
             if (tagWorkersRunning) {
                 tagLock.notifyAll();
@@ -1496,6 +1738,7 @@ public class MainActivity extends Activity {
 
     private void tagWorkerLoop() {
         while (true) {
+          try {
             TagJob job = takeTagJob();
             if (job == null) return;
             TagExtractor.Tags tags;
@@ -1520,6 +1763,20 @@ public class MainActivity extends Activity {
                     cached.put("al", tags.album);
                     update.put("album", tags.album);
                 }
+                cached.put("v", 2);
+                update.put("rgChecked", true);
+                if (tags.replayGainDb != null) {
+                    cached.put("rg", tags.replayGainDb.doubleValue());
+                    update.put("replayGainDb", tags.replayGainDb.doubleValue());
+                }
+                if (tags.durationMs > 0) {
+                    cached.put("dur", tags.durationMs);
+                    update.put("durationMs", tags.durationMs);
+                }
+                if (tags.bitrateKbps > 0) {
+                    cached.put("br", tags.bitrateKbps);
+                    update.put("bitrateKbps", tags.bitrateKbps);
+                }
             } catch (Throwable ignored) {
             }
             synchronized (tagLock) {
@@ -1539,12 +1796,22 @@ public class MainActivity extends Activity {
                     }
                 }
             }
+          } catch (Throwable ignored) {
+            // Metadata gagal tidak boleh membunuh aplikasi.
+            synchronized (tagLock) {
+                if (tagQueue.isEmpty()) {
+                    tagWorkersRunning = false;
+                    return;
+                }
+            }
+          }
         }
     }
 
     /** Kirim batch tag ke WebView; dipanggil sambil memegang tagLock. */
     private void flushTagPendingLocked(boolean forceSave) {
-        saveTagCacheLocked(forceSave);
+        try { saveTagCacheLocked(forceSave); }
+        catch (Throwable ignored) {}
         if (tagPending.length() == 0) return;
         final String json = tagPending.toString();
         tagPending = new JSONArray();
@@ -1566,6 +1833,22 @@ public class MainActivity extends Activity {
             this.size = size;
             this.mtime = mtime;
         }
+    }
+
+    /** Durasi/bitrate/ReplayGain dari cache tag ke JSON lagu. */
+    private void putCachedMeta(JSONObject song, JSONObject cached)
+            throws Exception {
+        if (cached.optInt("v", 0) >= 2) song.put("rgChecked", true);
+        if (cached.has("rg")) {
+            double rg = cached.optDouble("rg", Double.NaN);
+            if (!Double.isNaN(rg) && !Double.isInfinite(rg)) {
+                song.put("replayGainDb", rg);
+            }
+        }
+        long dur = cached.optLong("dur", 0);
+        if (dur > 0) song.put("durationMs", dur);
+        int br = cached.optInt("br", 0);
+        if (br > 0) song.put("bitrateKbps", br);
     }
 
     private void collectSongs(Uri treeUri, String documentId,
@@ -1676,6 +1959,19 @@ public class MainActivity extends Activity {
                     if (a != null && !a.isEmpty()) song.put("artist", a);
                     if (al != null && !al.isEmpty()) {
                         song.put("albumTag", al);
+                    }
+                    putCachedMeta(song, cached);
+                    if (cached.optInt("v", 0) < 2) {
+                        // v1.43: jangan baca ulang SEMUA cache lama saat
+                        // startup. Metadata lagu yang pernah diputar ada
+                        // di cache meta; sisanya dibaca malas saat diputar
+                        // lewat requestTag.
+                        JSONObject meta;
+                        synchronized (tagLock) {
+                            meta = tagCacheLocked().get(
+                                    docUri.toString() + "|meta142");
+                        }
+                        if (meta != null) putCachedMeta(song, meta);
                     }
                     song.put("tagDone", true);
                 } else {
@@ -1886,6 +2182,15 @@ public class MainActivity extends Activity {
             if (t != null && !t.isEmpty()) song.put("title", t);
             if (a != null && !a.isEmpty()) song.put("artist", a);
             if (al != null && !al.isEmpty()) song.put("albumTag", al);
+            putCachedMeta(song, cached);
+            if (cached.optInt("v", 0) < 2) {
+                JSONObject meta;
+                synchronized (tagLock) {
+                    meta = tagCacheLocked().get(
+                            uri.toString() + "|meta142");
+                }
+                if (meta != null) putCachedMeta(song, meta);
+            }
             song.put("tagDone", true);
         } else if (jobs != null) {
             jobs.add(new TagJob(tagGeneration, key,
@@ -2146,11 +2451,12 @@ public class MainActivity extends Activity {
         if (requestCode == BACKUP_EXPORT_REQUEST) {
             String json = pendingExportJson;
             pendingExportJson = null;
+            final String cb = pendingExportCallback == null
+                    ? "__nadaBackupExported" : pendingExportCallback;
             if (resultCode != RESULT_OK || data == null
                     || data.getData() == null || json == null) {
                 if (resultCode == RESULT_OK) {
-                    evalJs("window.__nadaBackupExported && "
-                            + "window.__nadaBackupExported(false)");
+                    evalJs("window." + cb + " && window." + cb + "(false)");
                 }
                 return; // user batal memilih: diam saja
             }
@@ -2173,8 +2479,8 @@ public class MainActivity extends Activity {
                         try { if (out != null) out.close(); }
                         catch (Throwable ignored) {}
                     }
-                    evalJs("window.__nadaBackupExported && "
-                            + "window.__nadaBackupExported(" + ok + ")");
+                    evalJs("window." + cb + " && window." + cb
+                            + "(" + ok + ")");
                 }
             }).start();
             return;
