@@ -544,8 +544,10 @@ public class MainActivity extends Activity {
                         String saved = prefs().getString("folder_uri", null);
                         if (saved == null || songUri == null) {
                             out.put("code", "no-folder");
-                            throw new IOException(
-                                    "Folder musik belum dipilih");
+                            throw new IOException("Folder musik belum "
+                                    + "dipilih. Pilih folder musikmu "
+                                    + "lewat tombol Ganti Folder, lalu "
+                                    + "ketuk Simpan .lrc lagi");
                         }
                         Uri treeUri = Uri.parse(saved);
                         if (!hasPersistedWrite(treeUri)) {
@@ -555,12 +557,26 @@ public class MainActivity extends Activity {
                                     + "lewat tombol Ganti Folder, lalu coba "
                                     + "simpan lagi");
                         }
-                        String songId = DocumentsContract.getDocumentId(
-                                Uri.parse(songUri));
-                        int slash = songId.lastIndexOf('/');
-                        String parentId = slash > 0
-                                ? songId.substring(0, slash)
-                                : DocumentsContract.getTreeDocumentId(treeUri);
+                        // Lagu folder spesifik: simpan di folder lagu itu.
+                        // Lagu Pindai Semua (MediaStore, bukan dokumen):
+                        // simpan di akar folder musik pilihan pengguna.
+                        Uri parsedSong = Uri.parse(songUri);
+                        boolean fromScan = !DocumentsContract
+                                .isDocumentUri(MainActivity.this,
+                                        parsedSong);
+                        String parentId;
+                        if (fromScan) {
+                            parentId = DocumentsContract
+                                    .getTreeDocumentId(treeUri);
+                        } else {
+                            String songId = DocumentsContract
+                                    .getDocumentId(parsedSong);
+                            int slash = songId.lastIndexOf('/');
+                            parentId = slash > 0
+                                    ? songId.substring(0, slash)
+                                    : DocumentsContract
+                                            .getTreeDocumentId(treeUri);
+                        }
                         Uri parentUri = DocumentsContract
                                 .buildDocumentUriUsingTree(treeUri, parentId);
                         Uri target = null;
@@ -614,8 +630,11 @@ public class MainActivity extends Activity {
                         out.put("ok", true);
                         out.put("uri", target.toString());
                         out.put("name", safeName);
-                        out.put("message",
-                                "File " + safeName + " tersimpan ♪");
+                        out.put("message", "File " + safeName
+                                + (fromScan
+                                    ? " tersimpan di folder musik "
+                                            + "pilihanmu ♪"
+                                    : " tersimpan ♪"));
                     } catch (Throwable e) {
                         try {
                             out.put("ok", false);
@@ -630,6 +649,16 @@ public class MainActivity extends Activity {
                                         + "Pilih ulang folder musikmu "
                                         + "lewat tombol Ganti Folder, "
                                         + "lalu coba simpan lagi";
+                            } else if (e instanceof
+                                    IllegalArgumentException) {
+                                // Jangan tampilkan alamat mentah
+                                // (mis. Invalid URI content://...).
+                                out.put("code", "no-folder");
+                                msg = "Folder tujuan belum bisa "
+                                        + "dipakai. Pilih folder "
+                                        + "musikmu lewat tombol Ganti "
+                                        + "Folder, lalu ketuk Simpan "
+                                        + ".lrc lagi";
                             }
                             out.put("message", msg == null || msg.isEmpty()
                                     ? "File " + safeName
