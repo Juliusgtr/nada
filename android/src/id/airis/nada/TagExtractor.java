@@ -24,6 +24,9 @@ final class TagExtractor {
         String artist;
         String album;
         String lyrics;
+        Double replayGainDb;   // REPLAYGAIN_TRACK_GAIN, null bila tak ada
+        long durationMs;
+        int bitrateKbps;
 
         boolean complete() {
             return title != null && artist != null && album != null;
@@ -36,10 +39,13 @@ final class TagExtractor {
             if (artist == null) artist = other.artist;
             if (album == null) album = other.album;
             if (lyrics == null) lyrics = other.lyrics;
+            if (replayGainDb == null) replayGainDb = other.replayGainDb;
+            if (durationMs <= 0) durationMs = other.durationMs;
+            if (bitrateKbps <= 0) bitrateKbps = other.bitrateKbps;
         }
     }
 
-    private static final int MAX_COMMENT_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_COMMENT_BYTES = 2 * 1024 * 1024; // v1.43: cover raksasa di komentar tidak boleh menghabiskan memori
     static final int MAX_LYRICS_BYTES = 512 * 1024;
     private static final int MAX_SCAN_BYTES = 24 * 1024 * 1024;
 
@@ -78,6 +84,20 @@ final class TagExtractor {
         return v;
     }
 
+    /** "-6.23 dB" / "+3,5" -> dB terbatas -30..+15, null bila rusak. */
+    static Double parseReplayGain(String value) {
+        if (value == null) return null;
+        try {
+            String v = value.trim().toLowerCase()
+                    .replace("db", "").trim().replace(',', '.');
+            double db = Double.parseDouble(v);
+            if (Double.isNaN(db) || Double.isInfinite(db)) return null;
+            return Math.max(-30.0, Math.min(15.0, db));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     /** Lirik tertanam saja (USLT / Vorbis LYRICS), untuk panel lirik. */
     static String extractLyrics(Context context, Uri uri) {
         Tags tags = extractManual(context, uri, true);
@@ -100,6 +120,19 @@ final class TagExtractor {
             }
             tags.album = clean(retriever.extractMetadata(
                     MediaMetadataRetriever.METADATA_KEY_ALBUM));
+            try {
+                String dur = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_DURATION);
+                if (dur != null) tags.durationMs = Long.parseLong(dur.trim());
+            } catch (Throwable ignored) {}
+            try {
+                String br = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_BITRATE);
+                if (br != null) {
+                    long bps = Long.parseLong(br.trim());
+                    if (bps > 0) tags.bitrateKbps = (int) Math.round(bps / 1000.0);
+                }
+            } catch (Throwable ignored) {}
         } catch (Throwable ignored) {
             // Lanjut ke parser manual di bawah.
         } finally {
@@ -107,8 +140,12 @@ final class TagExtractor {
                 try { retriever.release(); } catch (Throwable ignored) {}
             }
         }
-        if (!tags.complete()) {
+        // Parser manual selalu dicoba untuk ReplayGain (retriever tidak
+        // mengekspos tag kustom); kegagalan hanya berarti tanpa gain.
+        try {
             tags.fillFrom(extractManual(context, uri, false));
+        } catch (Throwable ignored) {
+            // ReplayGain gagal dibaca = tanpa gain, bukan crash.
         }
         return tags;
     }
@@ -273,7 +310,11 @@ final class TagExtractor {
                                 offset + eq + 1, length - eq - 1,
                                 Charset.forName("UTF-8")));
                         if (value != null) {
-                            if (key.equals("TITLE") && tags.title == null) {
+                            if ((key.equals("REPLAYGAIN_TRACK_GAIN")
+                                    || key.equals("REPLAYGAIN TRACK GAIN"))
+                                    && tags.replayGainDb == null) {
+                                tags.replayGainDb = parseReplayGain(value);
+                            } else if (key.equals("TITLE") && tags.title == null) {
                                 tags.title = value;
                             } else if (key.equals("ARTIST")
                                     && tags.artist == null) {
@@ -336,6 +377,7 @@ final class TagExtractor {
         String albumArtist = null;
         int remaining = tagSize;
         while (remaining >= 10 && !(tags.complete()
+                && tags.replayGainDb != null
                 && (!wantLyrics || tags.lyrics != null))) {
             byte[] frameHeader = readExact(stream, 10);
             if (frameHeader == null) break;
@@ -356,7 +398,8 @@ final class TagExtractor {
             remaining -= size;
             boolean lyricFrame = wantLyrics && id.equals("USLT");
             boolean wanted = id.equals("TIT2") || id.equals("TPE1")
-                    || id.equals("TPE2") || id.equals("TALB") || lyricFrame;
+                    || id.equals("TPE2") || id.equals("TALB")
+                    || id.equals("TXXX") || lyricFrame;
             if (!wanted || size > (lyricFrame
                     ? MAX_LYRICS_BYTES + 1024 : 65536)) {
                 if (!skipFully(stream, size)) break;
@@ -367,6 +410,20 @@ final class TagExtractor {
             if (lyricFrame) {
                 if (tags.lyrics == null) {
                     tags.lyrics = cleanLyrics(decodeUslt(frame));
+                }
+                continue;
+            }
+            if (id.equals("TXXX")) {
+                // Deskripsi\0nilai; cari replaygain_track_gain.
+                String raw = decodeId3TextRaw(frame);
+                if (raw != null) {
+                    int nul = raw.indexOf('\0');
+                    if (nul > 0 && raw.substring(0, nul).trim()
+                            .equalsIgnoreCase("replaygain_track_gain")
+                            && tags.replayGainDb == null) {
+                        tags.replayGainDb = parseReplayGain(
+                                raw.substring(nul + 1));
+                    }
                 }
                 continue;
             }
@@ -385,7 +442,7 @@ final class TagExtractor {
         return tags;
     }
 
-    static String decodeId3Text(byte[] frame) {
+    static String decodeId3TextRaw(byte[] frame) {
         try {
             if (frame.length < 2) return null;
             int encoding = frame[0] & 0xFF;
@@ -394,8 +451,17 @@ final class TagExtractor {
             else if (encoding == 2) charset = "UTF-16BE";
             else if (encoding == 3) charset = "UTF-8";
             else charset = "ISO-8859-1";
-            String text = new String(frame, 1, frame.length - 1,
+            return new String(frame, 1, frame.length - 1,
                     Charset.forName(charset));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static String decodeId3Text(byte[] frame) {
+        try {
+            String text = decodeId3TextRaw(frame);
+            if (text == null) return null;
             // Nilai ganda dipisah null (ID3v2.4) / garis miring lama:
             // ambil yang pertama saja agar artis tidak jadi daftar panjang.
             int nul = text.indexOf('\0');
