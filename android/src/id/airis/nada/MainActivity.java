@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private MediaPlayer player;
     private boolean pendingAutoplay = false;
+    private int pendingSeekMs = 0;
     private int playGeneration = 0;
     private String currentUri = null;
     private ParcelFileDescriptor openFd = null;
@@ -151,6 +152,19 @@ public class MainActivity extends Activity {
 
     public static Bitmap coverBitmap() {
         return currentCoverBitmap;
+    }
+
+    /** Seek dari MediaSession (layar kunci / panel media Android). */
+    public static void controlSeek(final long positionMs) {
+        final MainActivity activity = instance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                activity.webView.evaluateJavascript(
+                        "window.__nadaSeekMs && window.__nadaSeekMs("
+                                + Math.max(0L, positionMs) + ")", null);
+            }
+        });
     }
 
     /** Dipanggil dari notifikasi / tombol headset untuk mengendalikan pemutar. */
@@ -321,12 +335,17 @@ public class MainActivity extends Activity {
     // ---------- jembatan JavaScript ----------
     public class Bridge {
         @JavascriptInterface
-        public void updatePlayback(String title, String artist, boolean playing) {
+        public void updatePlayback(String title, String artist, boolean playing,
+                String album, int durationMs, int positionMs, double speed) {
             Intent service = new Intent(MainActivity.this, PlaybackService.class);
             service.setAction(PlaybackService.ACTION_UPDATE);
             service.putExtra("title", title);
             service.putExtra("artist", artist);
             service.putExtra("playing", playing);
+            service.putExtra("album", album);
+            service.putExtra("durationMs", Math.max(0, durationMs));
+            service.putExtra("positionMs", Math.max(0, positionMs));
+            service.putExtra("speed", speed);
             try {
                 if (Build.VERSION.SDK_INT >= 26) {
                     startForegroundService(service);
@@ -778,8 +797,34 @@ public class MainActivity extends Activity {
             return statusBarHeightDp();
         }
 
+        /** State kritis (filter/scan/ReplayGain/resume) ditulis commit
+         *  sinkron: force-stop tidak boleh mengembalikan pengaturan. */
+        @JavascriptInterface
+        public void saveCriticalState(String json) {
+            try {
+                prefs().edit().putString("critical_state",
+                        json == null ? "{}" : json).commit();
+            } catch (Throwable ignored) {}
+        }
+
+        @JavascriptInterface
+        public String loadCriticalState() {
+            try {
+                String v = prefs().getString("critical_state", "{}");
+                return v == null ? "{}" : v;
+            } catch (Throwable ignored) {
+                return "{}";
+            }
+        }
+
         @JavascriptInterface
         public void playUri(final String uri, final boolean autoplay) {
+            playUriAt(uri, autoplay, 0);
+        }
+
+        @JavascriptInterface
+        public void playUriAt(final String uri, final boolean autoplay,
+                final int positionMs) {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     playGeneration++;
@@ -790,6 +835,7 @@ public class MainActivity extends Activity {
                         currentCoverUri = null;
                     }
                     pendingAutoplay = autoplay;
+                    pendingSeekMs = Math.max(0, positionMs);
                     startPlayback(playGeneration, uri, autoplay, 0);
                 }
             });
@@ -1205,6 +1251,12 @@ public class MainActivity extends Activity {
                     catch (Throwable ignored) {}
                     if (!applyEqualizer(p)) {
                         evalJs("window.__nadaEqFailed && window.__nadaEqFailed()");
+                    }
+                    if (pendingSeekMs > 0) {
+                        try { p.seekTo(Math.min(pendingSeekMs,
+                                Math.max(0, p.getDuration() - 1000))); }
+                        catch (Throwable ignored) {}
+                        pendingSeekMs = 0;
                     }
                     if (autoplay) p.start();
                     evalJs("window.__nadaNativePrepared && window.__nadaNativePrepared("
