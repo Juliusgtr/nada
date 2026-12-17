@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.Process;
 import android.widget.RemoteViews;
 
@@ -42,7 +43,12 @@ public class PlaybackService extends Service {
 
     private String title = "Nada♪";
     private String artist = "Bersama Airis-chan";
+    private String album = "Nada♪";
     private boolean playing = false;
+    private long durationMs = 0;
+    private long positionMs = 0;
+    private long positionUpdatedAt = 0;
+    private float playbackSpeed = 1f;
     private int frame = 0;
     private Bitmap[] airisBitmaps;
     private Bitmap[] devilBitmaps;
@@ -53,6 +59,7 @@ public class PlaybackService extends Service {
         @Override public void run() {
             if (!playing) return;
             frame = (frame + 1) % frames().length;
+            updateSession();
             notifyNow();
             NadaWidget.updateAll(PlaybackService.this, title, artist, playing, frames()[frame]);
             handler.postDelayed(this, 900);
@@ -72,6 +79,12 @@ public class PlaybackService extends Service {
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { if (!playing) MainActivity.control("toggle"); }
             @Override public void onPause() { if (playing) MainActivity.control("toggle"); }
+            @Override public void onSeekTo(long pos) {
+                positionMs = Math.max(0, pos);
+                positionUpdatedAt = SystemClock.elapsedRealtime();
+                updateSession();
+                MainActivity.controlSeek(pos);
+            }
             @Override public void onSkipToNext() { MainActivity.control("next"); }
             @Override public void onSkipToPrevious() { MainActivity.control("prev"); }
             @Override public void onStop() { stopEverything(); }
@@ -100,6 +113,15 @@ public class PlaybackService extends Service {
                     : isCover() ? "Bersama Cover Vibes" : "Bersama Airis-chan";
             boolean wasPlaying = playing;
             playing = intent.getBooleanExtra("playing", false);
+            album = intent.getStringExtra("album");
+            if (album == null || album.trim().isEmpty()) album = "Nada♪";
+            durationMs = Math.max(0, intent.getIntExtra("durationMs", 0));
+            positionMs = Math.max(0, intent.getIntExtra("positionMs", 0));
+            if (durationMs > 0) positionMs = Math.min(positionMs, durationMs);
+            positionUpdatedAt = SystemClock.elapsedRealtime();
+            double speed = intent.getDoubleExtra("speed", 1.0);
+            playbackSpeed = (speed >= 0.5 && speed <= 2.0) ? (float) speed : 1f;
+            if (session != null) session.setActive(true);
             updateSession();
             getSharedPreferences("nada", MODE_PRIVATE).edit()
                     .putString("widget_title", title)
@@ -128,21 +150,40 @@ public class PlaybackService extends Service {
         Process.killProcess(Process.myPid());
     }
 
+    private long currentPositionMs() {
+        long pos = positionMs;
+        if (playing && positionUpdatedAt > 0) {
+            long elapsed = SystemClock.elapsedRealtime() - positionUpdatedAt;
+            if (elapsed > 0) pos += Math.round(elapsed * playbackSpeed);
+        }
+        if (durationMs > 0) pos = Math.min(pos, durationMs);
+        return Math.max(0, pos);
+    }
+
     private void updateSession() {
         if (session == null) return;
+        Bitmap art = coverArt() != null ? coverArt() : bitmaps()[0];
         session.setMetadata(new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, "Nada♪")
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,
-                        coverArt() != null ? coverArt() : bitmaps()[0])
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, artist)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, album)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+                .putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, art)
                 .build());
         session.setPlaybackState(new PlaybackState.Builder()
                 .setState(playing ? PlaybackState.STATE_PLAYING
-                        : PlaybackState.STATE_PAUSED, 0, playing ? 1f : 0f)
+                        : PlaybackState.STATE_PAUSED,
+                        currentPositionMs(), playing ? playbackSpeed : 0f,
+                        SystemClock.elapsedRealtime())
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+                        | PlaybackState.ACTION_PLAY_PAUSE
                         | PlaybackState.ACTION_SKIP_TO_NEXT
                         | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                        | PlaybackState.ACTION_SEEK_TO
                         | PlaybackState.ACTION_STOP)
                 .build());
     }
@@ -229,15 +270,25 @@ public class PlaybackService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
+        // Tanpa setLargeIcon: logo kanan dobel hilang; maskot/cover kiri
+        // tetap dari RemoteViews bertema. DecoratedMediaCustomViewStyle
+        // adalah gaya media resmi Android untuk custom view + actions:
+        // compact view menampilkan Sebelumnya/Jeda/Berikutnya, dan token
+        // MediaSession menghubungkan layar kunci/panel media sistem.
+        Notification.DecoratedMediaCustomViewStyle mediaStyle =
+                new Notification.DecoratedMediaCustomViewStyle();
+        mediaStyle.setShowActionsInCompactView(0, 1, 2);
+        if (session != null) mediaStyle.setMediaSession(session.getSessionToken());
         return builder
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setLargeIcon(coverArt() != null ? coverArt() : bitmaps()[frame])
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setSubText(playing ? STATUS_PLAYING[frame] : "⏸ Jeda")
                 .setCustomContentView(buildRemoteViews())
                 .setCustomBigContentView(buildRemoteViews())
-                .setStyle(new Notification.DecoratedCustomViewStyle())
+                .setStyle(mediaStyle)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setColor(isDevil() ? 0xFFDC2626 : 0xFFFF5FA2)
                 .setContentIntent(openPending)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
