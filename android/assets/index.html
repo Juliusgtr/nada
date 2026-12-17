@@ -1027,7 +1027,7 @@ Cover Vibes<small>Warna mengikuti cover lagu 💿</small></button>
 </div>
 <div class="set-label">⬆️ Aplikasi</div>
 <div class="update-row">
-<div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.46</small></div>
+<div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.47</small></div>
 <button id="checkUpdateBtn">Cek Update</button>
 </div>
 <div class="update-row">
@@ -1597,7 +1597,8 @@ const t=v.replace(/\0/g," ").trim().replace(/\s+/g," ");
 if(!t)return null;
 const l=t.toLowerCase();
 if(l==="<unknown>"||l==="unknown"||l==="(unknown)"||l==="null"
-||l==="unknown artist"||l==="unknown album")return null;
+||l==="unknown artist"||l==="unknown album"
+||l==="artis tidak diketahui"||l==="tanpa judul")return null;
 return t;
 }
 /* Prioritas: tag judul/artis/album > tebakan nama file / nama folder. */
@@ -2684,6 +2685,53 @@ return (Array.isArray(list)?list:[])
 .sort((a,b)=>lyricCandidateScore(b,title,artist,duration)
 -lyricCandidateScore(a,title,artist,duration));
 }
+/* Judul/artis file sering kotor (slowed, VEVO, "Artis tidak
+diketahui") dan LRCLIB langsung kosong bila dikirim apa adanya.
+Bersihkan, lalu coba beberapa varian sampai ada hasil. */
+function cleanLyricArtist(v){
+let a=String(v||"").replace(/\s+/g," ").trim();
+const l=a.toLowerCase();
+if(!a||l==="artis tidak diketahui"||l==="unknown artist"
+||l==="unknown"||l==="<unknown>")return "";
+a=a.replace(/\s*-\s*topic$/i,"").replace(/vevo$/i,"").trim();
+return a;
+}
+function cleanLyricTitle(v){
+let t=String(v||"").replace(/_/g," ").replace(/\s+/g," ").trim();
+t=t.replace(/[\[(][^\])]*(slowed|reverb|sped\s*up|nightcore|official|audio|video|lyrics?|hd|hq|remaster)[^\])]*[\])]/gi," ");
+t=t.replace(/\s*[-–—]\s*(slowed.*|sped\s*up.*|nightcore.*|official.*|lyrics?.*)$/i," ");
+t=t.replace(/\b(slowed|reverb|sped\s*up|nightcore)\b/gi," ");
+return t.replace(/\s+/g," ").replace(/^[-–—\s]+|[-–—\s]+$/g,"").trim();
+}
+function lyricSearchVariants(title,artist){
+const out=[],seen={};
+const add=(t,a)=>{
+t=String(t||"").trim();a=cleanLyricArtist(a);
+if(!t)return;
+const k=normalizeLyricMeta(t)+"|"+normalizeLyricMeta(a);
+if(seen[k])return;seen[k]=1;out.push({title:t,artist:a});
+};
+const rawTitle=String(title||"").trim();
+const rawArtist=cleanLyricArtist(artist);
+add(rawTitle,rawArtist);
+/* "Powfu - death bed" sebagai judul: pisah jadi artis + judul. */
+const dash=rawTitle.indexOf(" - ");
+if(dash>0){
+const head=rawTitle.slice(0,dash).trim();
+const tail=cleanLyricTitle(rawTitle.slice(dash+3));
+add(tail,rawArtist||head);
+add(tail,head);
+}
+const cleaned=cleanLyricTitle(rawTitle);
+add(cleaned,rawArtist);
+/* Judul inti tanpa kurung, mis. buang "(coffee for your head)". */
+const core=cleaned.replace(/[\[(][^\])]*[\])]/g," ")
+.replace(/\s+/g," ").trim();
+add(core,rawArtist);
+add(cleaned,"");
+add(core,"");
+return out;
+}
 function onlineLyricsError(status,retryAfter){
 if(status===404)return "Lirik lagu ini tidak ditemukan di LRCLIB";
 if(status===429)return "LRCLIB sedang membatasi permintaan, coba lagi"
@@ -2695,7 +2743,8 @@ return "LRCLIB bermasalah (kode "+status+"), coba lagi nanti";
 /*__LYRICS_ONLINE_LOGIC_END__*/
 window.__nadaLyricsOnlineLogic={normalizeLyricMeta,onlineLyricsCacheKey,
 lyricCandidateText,lyricCandidateScore,pickLyricCandidate,
-sortLyricCandidates,onlineLyricsError};
+sortLyricCandidates,onlineLyricsError,cleanLyricArtist,
+cleanLyricTitle,lyricSearchVariants};
 let onlineLyricsCache={};
 try{onlineLyricsCache=JSON.parse(
 localStorage.getItem("nada-lyrics-online")||"{}")||{};}catch(e){}
@@ -2756,7 +2805,7 @@ const xhr=new XMLHttpRequest();
 xhr.open("GET","https://lrclib.net"+path,true);
 xhr.timeout=12000;
 try{xhr.setRequestHeader("Lrclib-Client",
-"Nada v1.46 (https://github.com/Juliusgtr/nada)");}catch(e){}
+"Nada v1.47 (https://github.com/Juliusgtr/nada)");}catch(e){}
 try{xhr.setRequestHeader("Accept","application/json");}catch(e){}
 xhr.onload=()=>{
 let data=null;
@@ -2807,27 +2856,38 @@ const entry=storeOnlineLyrics(t,candidate);
 if(entry)renderLyrics(t,entry);
 else showLyricsMessage(t,"Lirik lagu ini tidak ditemukan di LRCLIB",true);
 };
-const doSearch=()=>{
-const params={track_name:t.title};
-if(cleanTag(t.artist))params.artist_name=t.artist;
-lrclibRequest("/api/search?"+lyricsQuery(params),(err,data)=>{
-if(!alive()){finish();return;}
-if(err){fail(err);return;}
-const candidates=sortLyricCandidates(data,t.title,t.artist,dur);
-if(!candidates.length){
+const variants=lyricSearchVariants(t.title,t.artist);
+const doSearch=(idx)=>{
+idx=idx||0;
+if(idx>=variants.length){
 finish();
 showLyricsMessage(t,"Lirik lagu ini tidak ditemukan di LRCLIB",true);
 return;
 }
+const v=variants[idx];
+const params={track_name:v.title};
+if(v.artist)params.artist_name=v.artist;
+lrclibRequest("/api/search?"+lyricsQuery(params),(err,data)=>{
+if(!alive()){finish();return;}
+if(err){
+/* Varian berikutnya masih mungkin berhasil; hanya
+berhenti total bila jaringan/rate-limit bermasalah. */
+if(err.status===404){doSearch(idx+1);return;}
+fail(err);return;
+}
+const candidates=sortLyricCandidates(data,v.title,v.artist,dur);
+if(!candidates.length){doSearch(idx+1);return;}
 if(mode==="candidates"){
 finish();renderLyricCandidates(t,candidates.slice(0,8));return;
 }
 useCandidate(candidates[0]);
 });
 };
-if(mode!=="candidates"&&cleanTag(t.album)&&dur>0&&cleanTag(t.artist)){
-lrclibRequest("/api/get?"+lyricsQuery({track_name:t.title,
-artist_name:t.artist,album_name:t.album,duration:dur}),(err,data)=>{
+const exactArtist=cleanLyricArtist(t.artist);
+if(mode!=="candidates"&&cleanTag(t.album)&&dur>0&&exactArtist){
+lrclibRequest("/api/get?"+lyricsQuery({
+track_name:cleanLyricTitle(t.title),
+artist_name:exactArtist,album_name:t.album,duration:dur}),(err,data)=>{
 if(!alive()){finish();return;}
 if(!err&&data&&lyricCandidateText(data)){useCandidate(data);return;}
 if(err&&err.status!==404){fail(err);return;}
@@ -2906,9 +2966,9 @@ toast("Liriknya kosong, tidak ada yang disimpan");
 return;
 }
 if(!t.nativeUri||!window.AndroidBridge||!AndroidBridge.saveLyricsFile){
-setLyricsSaveStatus("Simpan .lrc hanya untuk lagu dari folder musik "
-+"yang dipilih di aplikasi.",false);
-toast("Simpan .lrc hanya untuk lagu dari folder musik");
+setLyricsSaveStatus("Simpan .lrc butuh folder musik pilihanmu. "
++"Pilih foldernya, lalu ketuk Simpan .lrc lagi ya.",true);
+toast("Pilih folder musik dulu untuk simpan .lrc");
 return;
 }
 const base=(t.fileName||t.title||"lagu").replace(/\.[^.]+$/,"");
@@ -2955,8 +3015,7 @@ delete lyricsCacheJS[t.key];
 }
 const badge=$("lyricsSource");
 badge.hidden=false;badge.textContent="File .lrc 🎤";
-setLyricsSaveStatus("✅ "+message
-+" Berikutnya lirik dibaca dari file ini.",false);
+setLyricsSaveStatus("✅ "+message,false);
 }else{
 const needsFolder=r&&(r.code==="permission"||r.code==="no-folder");
 setLyricsSaveStatus("⚠️ "+message,!!needsFolder);
