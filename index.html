@@ -1039,7 +1039,7 @@ html.light-mode .bulk-sheet{box-shadow:none!important}
   </div>
   <div class="set-label">⬆️ Aplikasi</div>
   <div class="update-row">
-    <div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.43</small></div>
+    <div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.46</small></div>
     <button id="checkUpdateBtn">Cek Update</button>
   </div>
   <div class="update-row">
@@ -1177,6 +1177,20 @@ let albumMode=false,selectedAlbum=null,currentColor="pink",currentSkin="airis";
 const stats=JSON.parse(localStorage.getItem("nada-stats")||'{"plays":{},"totalPlays":0,"seconds":0}');
 function saveStats(){localStorage.setItem("nada-stats",JSON.stringify(stats));}
 const prefs=JSON.parse(localStorage.getItem("nada-prefs")||"{}");
+/* v1.46: state kritis juga disimpan native dengan commit sinkron.
+   localStorage WebView bisa belum ter-flush saat force-stop, jadi
+   salinan native menang untuk filter/scan/ReplayGain/resume. */
+try{
+  if(window.AndroidBridge&&AndroidBridge.loadCriticalState){
+    const crit=JSON.parse(AndroidBridge.loadCriticalState()||"{}");
+    if(crit&&typeof crit==="object"){
+      if("minDurationSec" in crit)prefs.minDurationSec=crit.minDurationSec;
+      if("scanAll" in crit)prefs.scanAll=crit.scanAll;
+      if("replayGain" in crit)prefs.replayGain=crit.replayGain;
+      if("lastPlayback" in crit)prefs.lastPlayback=crit.lastPlayback;
+    }
+  }
+}catch(e){}
 const favKeys=new Set(prefs.favs||[]);
 /* Mode Ringan: otomatis aktif di Android < 8 (API < 26).
    Pilihan manual (true/false) tersimpan dan mengalahkan default otomatis. */
@@ -1196,6 +1210,32 @@ let scanCount=0;
 let replayGain=prefs.replayGain!==false;
 function validMinDuration(v){const n=Number(v);return n===30||n===60?n:0;}
 let minDurationSec=validMinDuration(prefs.minDurationSec);
+let lastPlayback=(prefs.lastPlayback&&typeof prefs.lastPlayback==="object")
+  ?prefs.lastPlayback:null;
+let resumeTimer=0,resumeSaveTick=0;
+function trackIdentity(t,pos){
+  if(!t)return null;
+  return{key:t.key||"",nativeUri:t.nativeUri||"",fileName:t.fileName||"",
+    relPath:t.relPath||"",title:t.title||"",artist:t.artist||"",
+    source:t.source||"",positionSec:Math.max(0,Number(pos)||0),
+    updatedAt:Date.now()};
+}
+function findResumeTrack(list,state){
+  if(!state||!Array.isArray(list))return null;
+  let t=list.find(x=>state.key&&x.key===state.key);
+  if(t)return t;
+  t=list.find(x=>state.nativeUri&&x.nativeUri===state.nativeUri);
+  if(t)return t;
+  const norm=v=>String(v||"").toLowerCase();
+  t=list.find(x=>state.fileName&&norm(x.fileName)===norm(state.fileName)
+    &&norm(x.relPath||"")===norm(state.relPath||""));
+  if(t)return t;
+  return list.find(x=>state.fileName
+    &&norm(x.fileName)===norm(state.fileName)
+    &&norm(x.title)===norm(state.title)
+    &&norm(x.artist)===norm(state.artist))||null;
+}
+window.__nadaResumeLogic={trackIdentity,findResumeTrack};
 /* ===== v1.32 sort + playlist sendiri =====
    Sort tersimpan di prefs; playlist sendiri tersimpan persisten dan
    ikut Backup Data. Urutan tambah lagu di playlist tidak pernah diubah
@@ -1508,8 +1548,48 @@ function applyLightMode(){
     :autoReason?"Aktif otomatis · "+autoReason+", animasi diam"
     :"Mati · aktif otomatis di HP lemah/Android 7";
 }
-function savePrefs(){localStorage.setItem("nada-prefs",JSON.stringify({
-  theme:document.documentElement.dataset.theme,shuffle,repeat,color:currentColor,skin:currentSkin,lightMode:lightManual,lastUpdateCheck,skippedUpdateVersion,eqPreset,eqBands,sortMode,lyricsOnlineAuto,playbackSpeed,playNextQueue,scanAll,replayGain,minDurationSec,favs:[...favKeys]}));}
+function savePrefs(){
+  const data={theme:document.documentElement.dataset.theme,shuffle,repeat,
+    color:currentColor,skin:currentSkin,lightMode:lightManual,
+    lastUpdateCheck,skippedUpdateVersion,eqPreset,eqBands,sortMode,
+    lyricsOnlineAuto,playbackSpeed,playNextQueue,scanAll,replayGain,
+    minDurationSec,lastPlayback,favs:[...favKeys]};
+  try{localStorage.setItem("nada-prefs",JSON.stringify(data));}catch(e){}
+  try{
+    if(window.AndroidBridge&&AndroidBridge.saveCriticalState)
+      AndroidBridge.saveCriticalState(JSON.stringify({minDurationSec,
+        scanAll,replayGain,lastPlayback}));
+  }catch(e){}
+}
+function saveResume(pos){
+  const t=current();if(!t)return;
+  lastPlayback=trackIdentity(t,
+    pos===undefined?currentPosition():pos);
+  savePrefs();
+}
+function scheduleInitialTrack(){
+  if(current()||!tracks.length)return;
+  const found=findResumeTrack(tracks,lastPlayback);
+  if(found){
+    clearTimeout(resumeTimer);
+    playTrack(found.id,false,null,
+      Math.max(0,Number(lastPlayback.positionSec)||0));
+    return;
+  }
+  clearTimeout(resumeTimer);
+  resumeTimer=setTimeout(()=>{
+    if(current()||!tracks.length)return;
+    const late=findResumeTrack(tracks,lastPlayback);
+    if(late){playTrack(late.id,false,null,
+      Math.max(0,Number(lastPlayback.positionSec)||0));return;}
+    const hadResume=!!lastPlayback;
+    const first=sortTracks(eligibleTracks().length?eligibleTracks():tracks,
+      sortMode,stats.plays)[0];
+    if(first)playTrack(first.id,false);
+    if(hadResume)toast("Lagu terakhir tidak ketemu, mulai dari awal ya ♪");
+  },(scanAll&&lastPlayback&&lastPlayback.source==="scan"
+      &&!tracks.some(t=>t.source==="scan"))?6000:2500);
+}
 let toastT;
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
   clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),1600);}
@@ -1589,7 +1669,7 @@ function addFiles(files){
   render();
   toast((added?added+" lagu ditambahkan ♪":"Lagu itu sudah ada di playlist")
     +(skipped>0?", "+skipped+" dilewati (bukan audio)":""));
-  if(added&&!current())playTrack(sortTracks(tracks,sortMode,stats.plays)[0].id,false);
+  if(added&&!current())scheduleInitialTrack();
 }
 function addNativeSongs(list,source,replace){
   let added=0,removed=0;
@@ -1645,13 +1725,11 @@ function addNativeSongs(list,source,replace){
       render();
     if(source!=="cache")
       toast(added+" lagu dimuat ♪"+(removed?", "+removed+" lagu hilang dari folder":""));
-    if(!current()&&tracks.length)
-      playTrack(sortTracks(tracks,sortMode,stats.plays)[0].id,false);
+    if(!current()&&tracks.length)scheduleInitialTrack();
     updatePlayUI();
   }else if(source==="cache"&&tracks.length){
     render();
-    if(!current())
-      playTrack(sortTracks(tracks,sortMode,stats.plays)[0].id,false);
+    if(!current())scheduleInitialTrack();
   }
   return added;
 }
@@ -1855,14 +1933,14 @@ window.__nadaScanSongs=function(json){
   tracks=merged.tracks;
   scanAll=true;scanCount=merged.added;
   savePrefs();refreshScanUI();render();
-  if(!current()&&tracks.length)
-    playTrack(sortTracks(tracks,sortMode,stats.plays)[0].id,false);
+  if(!current()&&tracks.length)scheduleInitialTrack();
   updatePlayUI();
   toast(merged.added+" lagu dari HP ditambahkan 📱"
     +(merged.skipped?", "+merged.skipped+" duplikat dilewati":""));
 };
 window.__nadaScanDenied=function(msg){
   scanAll=false;scanCount=0;savePrefs();refreshScanUI();
+  scheduleInitialTrack();
   toast(String(msg||"Izin ditolak. Folder musik pilihanmu tetap jalan ♪"));
 };
 window.__nadaNativeSongs=function(json,source,replace){
@@ -1897,6 +1975,7 @@ window.__nadaFolderError=function(msg){
 window.__nadaFolderOk=function(){setFolderAlert("");};
 window.__nadaScanStatus=function(msg){toast(String(msg||""));};
 window.__nadaToggle=function(){togglePlay();};
+window.__nadaSeekMs=function(ms){seekToSeconds(Math.max(0,Number(ms)||0)/1000);};
 window.__nadaNext=function(){step(1);};
 window.__nadaPrev=function(){step(-1);};
 function isPlaying(){
@@ -1942,14 +2021,19 @@ setInterval(()=>{
   if(!t||!t.nativeUri||seeking)return;
   checkAbLoop();
   const pos=currentPosition();
+  if(isPlaying()&&(++resumeSaveTick%10===0))saveResume(pos);
   $("tCur").textContent=fmt(pos);
   if(nativeDuration)$("seek").value=Math.round(pos/nativeDuration*1000);
 },500);
 function notifyNative(){
   if(window.AndroidBridge&&AndroidBridge.updatePlayback){
     const t=current();
+    const durationMs=Math.round(Math.max(0,
+      currentDuration()||(t&&t.durationMs?t.durationMs/1000:0))*1000);
+    const positionMs=Math.round(Math.max(0,currentPosition())*1000);
     AndroidBridge.updatePlayback(t?t.title:"Nada♪",t?t.artist:(currentSkin==="devil"?"Bersama Black Devil":currentSkin==="cover"?"Bersama Cover Vibes":"Bersama Airis-chan"),
-      isPlaying());
+      isPlaying(),t&&t.album?t.album:"Nada♪",durationMs,
+      durationMs?Math.min(positionMs,durationMs):positionMs,playbackSpeed);
   }
 }
 window.__nadaRefreshNative=function(){notifyNative();};
@@ -2445,7 +2529,7 @@ function refreshMinDurationUI(){
     ?"Lagu di bawah "+minDurationSec+" detik disembunyikan (file tetap aman)"
     :"Mati · semua lagu tampil";
 }
-function playTrack(id,autoplay,queue){
+function playTrack(id,autoplay,queue,startSec){
   const t=tracks.find(x=>x.id===id);if(!t)return;
   if(Array.isArray(queue)&&queue.length)queueKeys=queue.slice();
   if(abTrackId!==null&&abTrackId!==id)clearAb();
@@ -2456,12 +2540,16 @@ function playTrack(id,autoplay,queue){
     if(!t.rgChecked&&AndroidBridge.requestTag)
       AndroidBridge.requestTag(t.key,t.nativeUri);
   }
+  const startAt=Math.max(0,Number(startSec)||0);
   if(t.nativeUri){audio.pause();audio.removeAttribute("src");}
-  else{audio.src=t.url;audio.playbackRate=playbackSpeed;}
+  else{audio.src=t.url;audio.playbackRate=playbackSpeed;
+    if(startAt>0){const seekOnce=()=>{try{audio.currentTime=startAt;}catch(e){}};
+      audio.addEventListener("loadedmetadata",seekOnce,{once:true});}}
   $("nowTitle").textContent=t.title;
   $("nowArtist").textContent=t.artist;
   $("disc").style.background=gradient(t.title);
-  $("seek").value=0;$("tCur").textContent="0:00";$("tDur").textContent="0:00";
+  $("seek").value=0;$("tCur").textContent=fmt(startAt);
+  $("tDur").textContent=t.durationMs?fmt(t.durationMs/1000):"0:00";
   document.title="♪ "+t.title+" — Nada";
   if("mediaSession" in navigator){
     const cachedCover=coverCacheJS[t.key];
@@ -2481,12 +2569,15 @@ function playTrack(id,autoplay,queue){
   }
   if(t.nativeUri&&window.AndroidBridge&&AndroidBridge.playUri){
     nativeDuration=0;nativePlaying=!!autoplay;
-    AndroidBridge.playUri(t.nativeUri,!!autoplay);
+    if(AndroidBridge.playUriAt)
+      AndroidBridge.playUriAt(t.nativeUri,!!autoplay,Math.round(startAt*1000));
+    else AndroidBridge.playUri(t.nativeUri,!!autoplay);
   }else{
     if(window.AndroidBridge&&AndroidBridge.stopNative)AndroidBridge.stopNative();
     nativePlaying=false;
     if(autoplay)audio.play().catch(()=>toast("Tap tombol putar untuk memulai"));
   }
+  lastPlayback=trackIdentity(t,startAt);savePrefs();
   applyReplayGain();
   updatePlayUI();
   if(currentSkin==="cover")refreshCover();
@@ -2501,13 +2592,14 @@ function togglePlay(){
     return;
   }
   if(t.nativeUri&&window.AndroidBridge){
-    if(nativePlaying){AndroidBridge.pauseNative();nativePlaying=false;}
+    if(nativePlaying){saveResume();AndroidBridge.pauseNative();nativePlaying=false;}
     else if(nativeDuration>0){AndroidBridge.resumeNative();nativePlaying=true;}
     else{AndroidBridge.playUri(t.nativeUri,true);nativePlaying=true;}
     updatePlayUI();
     return;
   }
-  if(audio.paused)audio.play().catch(()=>{});else audio.pause();
+  if(audio.paused)audio.play().catch(()=>{});
+  else{saveResume();audio.pause();}
 }
 function step(dir,auto=false,fromError=false){
   if(!tracks.length){updatePlayUI();return;}
@@ -2682,7 +2774,7 @@ function lrclibRequest(path,callback){
   xhr.open("GET","https://lrclib.net"+path,true);
   xhr.timeout=12000;
   try{xhr.setRequestHeader("Lrclib-Client",
-    "Nada v1.43 (https://github.com/Juliusgtr/nada)");}catch(e){}
+    "Nada v1.46 (https://github.com/Juliusgtr/nada)");}catch(e){}
   try{xhr.setRequestHeader("Accept","application/json");}catch(e){}
   xhr.onload=()=>{
     let data=null;
@@ -3106,7 +3198,7 @@ function seekToSeconds(sec){
   if(t.nativeUri&&window.AndroidBridge&&AndroidBridge.seekNative)
     AndroidBridge.seekNative(Math.round(sec*1000));
   else audio.currentTime=sec;
-  setTimeout(()=>updateLyricsSync(true),60);
+  setTimeout(()=>{updateLyricsSync(true);notifyNative();},80);
 }
 function updateLyricsSync(force){
   if(!lyricsOpen||!lyricsLines.length)return;
@@ -3160,6 +3252,7 @@ $("prevBtn").onclick=()=>{
     const t=current();
     if(t&&t.nativeUri&&window.AndroidBridge)AndroidBridge.seekNative(0);
     else audio.currentTime=0;
+    setTimeout(notifyNative,80);
     return;
   }
   step(-1);
@@ -3196,7 +3289,7 @@ seek.addEventListener("change",()=>{
     if(t&&t.nativeUri&&window.AndroidBridge)AndroidBridge.seekNative(Math.round(seek.value/1000*d*1000));
     else audio.currentTime=seek.value/1000*d;
   }
-  seeking=false;setTimeout(()=>updateLyricsSync(true),80);});
+  seeking=false;setTimeout(()=>{saveResume();updateLyricsSync(true);notifyNative();},120);});
 function pickMusicFolder(){
   if(window.AndroidBridge&&AndroidBridge.pickFolder)AndroidBridge.pickFolder();
   else toast("Pilih folder hanya tersedia di aplikasi APK");
@@ -3229,7 +3322,7 @@ $("abBtn").onclick=()=>{
 $("speedBtn").onclick=()=>{
   const i=SPEED_STEPS.indexOf(playbackSpeed);
   playbackSpeed=SPEED_STEPS[(i+1)%SPEED_STEPS.length];
-  applySpeed();savePrefs();
+  applySpeed();savePrefs();notifyNative();
   toast("Kecepatan "+$("speedBtn").textContent);
 };
 $("importM3uBtn").onclick=()=>$("m3uFileInput").click();
@@ -4391,6 +4484,9 @@ $("backupConfirmBtn").onclick=()=>{
   toast("Backup diimpor, data Nada kembali 💾🌸");
 };
 
+window.addEventListener("pagehide",()=>{if(current())saveResume();});
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden&&current())saveResume();});
 /* init from prefs */
 applyEqualizer();
 applyLightMode();
