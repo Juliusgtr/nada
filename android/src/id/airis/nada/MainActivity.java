@@ -2684,7 +2684,17 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // Tombol kembali meminimalkan aplikasi supaya musik tetap berjalan.
-        moveTaskToBack(true);
+        // v1.48: kembali menutup panel yang terbuka dulu; bila tidak ada
+        // panel, minimalkan aplikasi supaya musik tetap berjalan.
+        if (webView == null) { moveTaskToBack(true); return; }
+        try {
+            webView.evaluateJavascript(
+                "window.__nadaBack?window.__nadaBack():false",
+                new android.webkit.ValueCallback<String>() {
+                    @Override public void onReceiveValue(String value) {
+                        if (!"true".equals(value)) moveTaskToBack(true);
+                    }
+                });
+        } catch (Throwable t) { moveTaskToBack(true); }
     }
 }
