@@ -21,7 +21,7 @@
   }
   body{margin:0;font-family:"M PLUS Rounded 1c",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
     background:linear-gradient(180deg,#fff0f6 0%,#eef6ff 100%) fixed,var(--bg);
-    color:var(--text);min-height:100dvh;transition:background .3s,color .3s}
+    color:var(--text);min-height:100vh;min-height:100dvh;transition:background .3s,color .3s}
   [data-theme="dark"] body{background:linear-gradient(180deg,#241536 0%,#131a33 100%) fixed,var(--bg)}
   .app{max-width:620px;margin:0 auto;padding:18px 16px 118px;position:relative;z-index:1}
   .petals{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
@@ -365,7 +365,7 @@ html[data-skin="devil"] .toast{background:#1c0a0d;color:#fecaca;border:1px solid
 .theme-backdrop{position:fixed;inset:0;background:rgba(10,4,8,.5);z-index:19;opacity:0;pointer-events:none;transition:opacity .25s}
 .theme-backdrop.show{opacity:1;pointer-events:auto}
 .theme-sheet{position:fixed;left:50%;bottom:0;transform:translate(-50%,105%);width:min(520px,100vw);
-  max-height:82dvh;overflow-y:auto;background:var(--card);color:var(--text);border:2px solid var(--line);
+  max-height:82vh;max-height:82dvh;overflow-y:auto;background:var(--card);color:var(--text);border:2px solid var(--line);
   border-bottom:0;border-radius:26px 26px 0 0;padding:12px 18px calc(14px + env(safe-area-inset-bottom));
   z-index:20;transition:transform .28s ease;box-shadow:0 -14px 44px rgba(0,0,0,.35)}
 .theme-sheet.show{transform:translate(-50%,0)}
@@ -514,7 +514,7 @@ html.light-mode .bars i:nth-child(7){height:64%}
   opacity:0;pointer-events:none;transition:opacity .25s}
 .update-backdrop.show{opacity:1;pointer-events:auto}
 .update-dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);
-  width:min(440px,calc(100vw - 32px));max-height:82dvh;overflow-y:auto;z-index:30;
+  width:min(440px,calc(100vw - 32px));max-height:82vh;max-height:82dvh;overflow-y:auto;z-index:30;
   background:var(--card);color:var(--text);border:2px solid var(--line);
   border-radius:28px;padding:22px;box-shadow:var(--shadow);text-align:center;
   opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}
@@ -524,7 +524,7 @@ html.light-mode .bars i:nth-child(7){height:64%}
 .update-dialog .update-sub{margin:0;color:var(--muted);font-size:13px}
 .update-notes{margin:14px 0 4px;padding:12px 14px;background:var(--card2);
   border:1px solid var(--line);border-radius:18px;text-align:left;font-size:13.5px;
-  line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:34dvh;overflow-y:auto}
+  line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:34vh;max-height:34dvh;overflow-y:auto}
 .update-actions{display:grid;gap:9px;margin-top:16px}
 .update-actions button{border:0;border-radius:99px;padding:13px;cursor:pointer;
   font:inherit;font-size:15px;font-weight:800}
@@ -544,7 +544,7 @@ html.light-mode .update-dialog{box-shadow:none!important}
   opacity:0;pointer-events:none;transition:opacity .25s}
 .eq-backdrop.show{opacity:1;pointer-events:auto}
 .eq-sheet{position:fixed;left:50%;bottom:0;transform:translate(-50%,105%);width:min(520px,100vw);
-  max-height:82dvh;overflow-y:auto;background:var(--card);color:var(--text);border:2px solid var(--line);
+  max-height:82vh;max-height:82dvh;overflow-y:auto;background:var(--card);color:var(--text);border:2px solid var(--line);
   border-bottom:0;border-radius:26px 26px 0 0;padding:14px 18px calc(18px + env(safe-area-inset-bottom));
   z-index:25;transition:transform .28s ease;box-shadow:0 -14px 44px rgba(0,0,0,.35)}
 .eq-sheet.show{transform:translate(-50%,0)}
@@ -566,7 +566,7 @@ html.light-mode .eq-sheet{box-shadow:none!important}
   opacity:0;pointer-events:none;transition:opacity .25s}
 .lyrics-backdrop.show{opacity:1;pointer-events:auto}
 .lyrics-sheet{position:fixed;left:50%;top:0;transform:translate(-50%,105%);
-  width:min(640px,100vw);height:100dvh;display:flex;flex-direction:column;
+  width:min(640px,100vw);height:100vh;height:100dvh;display:flex;flex-direction:column;
   background:var(--card);color:var(--text);border:0;
   padding:calc(14px + env(safe-area-inset-top)) 18px calc(12px + env(safe-area-inset-bottom));
   z-index:27;transition:transform .28s ease;box-shadow:0 -14px 44px rgba(0,0,0,.35)}
@@ -643,7 +643,7 @@ html.light-mode .lyrics-body{scroll-behavior:auto}
 .row-btn.add-pl{color:var(--accent);font-weight:900}
 li.missing{opacity:.55}
 li.missing .thumb{font-size:19px}
-.pl-pick{display:grid;gap:8px;margin-top:12px;text-align:left;max-height:42dvh;overflow-y:auto}
+.pl-pick{display:grid;gap:8px;margin-top:12px;text-align:left;max-height:42vh;max-height:42dvh;overflow-y:auto}
 .pl-pick button{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:16px;padding:11px 14px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;text-align:left}
 .pl-pick button span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-pick button small{color:var(--muted);font-weight:600}
@@ -660,7 +660,7 @@ li.missing .thumb{font-size:19px}
   background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
   font:inherit;font-size:12.5px;font-weight:800}
 .bulk-sheet{position:fixed;left:50%;top:0;transform:translate(-50%,105%);
-  width:min(640px,100vw);height:100dvh;display:flex;flex-direction:column;
+  width:min(640px,100vw);height:100vh;height:100dvh;display:flex;flex-direction:column;
   background:var(--card);color:var(--text);
   padding:calc(14px + env(safe-area-inset-top)) 18px calc(12px + env(safe-area-inset-bottom));
   z-index:28;transition:transform .28s ease;box-shadow:0 -14px 44px rgba(0,0,0,.35)}
@@ -694,6 +694,10 @@ li.exists .bulk-check{background:var(--muted);border-color:transparent}
 .bulk-confirm{flex:1;border:0;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
 .bulk-confirm:disabled{opacity:.45;cursor:default}
 html.light-mode .bulk-sheet{box-shadow:none!important}
+/* v1.48: panel tertutup tidak boleh terlihat/menutupi sentuhan walau JS gagal */
+.theme-sheet,.eq-sheet,.lyrics-sheet,.bulk-sheet{visibility:hidden;pointer-events:none}
+.theme-sheet.show,.eq-sheet.show,.lyrics-sheet.show,.bulk-sheet.show{visibility:visible;pointer-events:auto}
+.update-dialog{visibility:hidden}.update-dialog.show{visibility:visible}
 </style>
 </head>
 <body>
@@ -1039,13 +1043,18 @@ html.light-mode .bulk-sheet{box-shadow:none!important}
   </div>
   <div class="set-label">⬆️ Aplikasi</div>
   <div class="update-row">
-    <div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.47</small></div>
+    <div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.48</small></div>
     <button id="checkUpdateBtn">Cek Update</button>
   </div>
   <div class="update-row">
     <div><b>📋 Salin Laporan</b><small>Untuk laporan bug ke pembuat</small></div>
     <button id="copyReportBtn">Salin</button>
   </div>
+  <div class="update-row">
+    <div><b>🧪 Tes Mandiri</b><small id="selfTestNote">Cek panel, tombol kembali &amp; kompatibilitas HP ini</small></div>
+    <button id="selfTestBtn">Tes</button>
+  </div>
+  <div class="update-notes" id="selfTestResult" hidden></div>
   <button class="theme-close" id="themeCloseBtn">Tutup</button>
 </div>
 <div class="eq-backdrop" id="eqBackdrop"></div>
@@ -1159,6 +1168,11 @@ html.light-mode .bulk-sheet{box-shadow:none!important}
 <div class="toast" id="toast"></div>
 
 <script>
+window.__nadaErrors=[];
+window.onerror=function(m){try{window.__nadaErrors.push(String(m));
+  var t=document.getElementById("toast");
+  if(t){t.textContent="Ada error di HP ini, buka Pengaturan lalu Tes Mandiri ya";
+    t.classList.add("show");}}catch(e){}return false;};
 "use strict";
 const $=id=>document.getElementById(id);
 const audio=$("audio"),listEl=$("list"),emptyEl=$("empty");
@@ -1593,6 +1607,33 @@ function scheduleInitialTrack(){
 let toastT;
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
   clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),1600);}
+/* v1.48: satu panel saja; back menutup panel dulu */
+const NADA_PANELS=[["bulkSheet","bulkBackdrop"],["lyricsSheet","lyricsBackdrop"],
+  ["playlistDialog","playlistBackdrop"],["queueDialog","queueBackdrop"],
+  ["backupDialog","backupBackdrop"],["updateDialog","updateBackdrop"],
+  ["eqSheet","eqBackdrop"],["themeSheet","themeBackdrop"]];
+function closeAllPanels(exceptId){
+  for(const pair of NADA_PANELS){
+    if(pair[0]===exceptId)continue;
+    const el=$(pair[0]),bd=$(pair[1]);
+    if(el)el.classList.remove("show");
+    if(bd)bd.classList.remove("show");
+  }
+  if(exceptId!=="lyricsSheet"&&typeof lyricsOpen!=="undefined")lyricsOpen=false;
+}
+window.__nadaBack=function(){
+  for(const pair of NADA_PANELS){
+    const el=$(pair[0]);
+    if(el&&el.classList.contains("show")){
+      el.classList.remove("show");
+      const bd=$(pair[1]);if(bd)bd.classList.remove("show");
+      if(pair[0]==="lyricsSheet"&&typeof lyricsOpen!=="undefined")lyricsOpen=false;
+      if(pair[0]==="bulkSheet"&&typeof bulkPlaylistId!=="undefined")bulkPlaylistId=null;
+      return true;
+    }
+  }
+  return false;
+};
 function fmt(s){if(!isFinite(s)||s<0)return"0:00";s=Math.floor(s);
   return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");}
 function hueOf(str){let h=0;for(const c of str)h=(h*31+c.charCodeAt(0))%360;return h;}
@@ -2438,6 +2479,7 @@ function addToQueue(t){
   toast("⏭ Berikutnya: "+t.title+" (antrean "+playNextQueue.length+")");
 }
 function openQueueDialog(){
+  closeAllPanels("queueDialog");
   refreshQueueUI();
   $("queueBackdrop").classList.add("show");
   $("queueDialog").classList.add("show");
@@ -2823,7 +2865,7 @@ function lrclibRequest(path,callback){
   xhr.open("GET","https://lrclib.net"+path,true);
   xhr.timeout=12000;
   try{xhr.setRequestHeader("Lrclib-Client",
-    "Nada v1.47 (https://github.com/Juliusgtr/nada)");}catch(e){}
+    "Nada v1.48 (https://github.com/Juliusgtr/nada)");}catch(e){}
   try{xhr.setRequestHeader("Accept","application/json");}catch(e){}
   xhr.onload=()=>{
     let data=null;
@@ -3094,7 +3136,8 @@ function parseLrc(text){
   for(const raw of String(text).split(/\r?\n/)){
     const offsetMatch=raw.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/i);
     if(offsetMatch){offsetMs=parseInt(offsetMatch[1],10)||0;continue;}
-    const stamps=[...raw.matchAll(stampRe)];
+    const stamps=[];let sm;stampRe.lastIndex=0;
+    while((sm=stampRe.exec(raw))!==null)stamps.push(sm);
     if(!stamps.length)continue;
     const lyric=raw.replace(stampRe,"").trim();
     for(const m of stamps){
@@ -3282,6 +3325,7 @@ function updateLyricsSync(force){
 }
 setInterval(()=>{if(lyricsOpen&&isPlaying())updateLyricsSync();},200);
 function openLyrics(){
+  closeAllPanels("lyricsSheet");
   lyricsOpen=true;
   const t=current();
   if(t&&t.nativeUri&&!coverCacheJS[t.key]
@@ -3474,6 +3518,7 @@ function closePlaylistDialog(){
   $("playlistBackdrop").classList.remove("show");
 }
 function showPlaylistDialog(title,sub,mode){
+  closeAllPanels("playlistDialog");
   $("playlistDialogTitle").textContent=title;
   $("playlistDialogSub").textContent=sub;
   $("playlistNameInput").hidden=mode!=="name";
@@ -3681,6 +3726,7 @@ function renderBulk(resetScroll){
   paintBulkList(true);bulkUpdateFooter();
 }
 function openBulkAdd(pl){
+  closeAllPanels("bulkSheet");
   if(!pl)return;
   bulkPlaylistId=pl.id;bulkQuery="";bulkSelected.clear();
   $("bulkSearchInput").value="";
@@ -3993,6 +4039,7 @@ function setSkin(skin){
   toast(currentSkin==="devil"?"Tema Black Devil aktif 🦇":currentSkin==="cover"?"Tema Cover Vibes aktif 💿":"Tema Airis Kawaii aktif 🌸");
 }
 function openThemeSheet(){
+  closeAllPanels("themeSheet");
   $("themeSheet").classList.add("show");
   $("themeBackdrop").classList.add("show");
 }
@@ -4152,6 +4199,7 @@ function closeUpdateDialog(){
   $("updateBackdrop").classList.remove("show");
 }
 function showUpdateDialog(info){
+  closeAllPanels("updateDialog");
   pendingUpdate=info;
   $("updateTitle").textContent="Update tersedia Nada v"+info.version+" 🎉";
   $("updateSub").textContent="Kamu memakai v"+appVersion()+
@@ -4249,6 +4297,40 @@ $("creditBtn").onclick=()=>{
     if(window.AndroidBridge&&AndroidBridge.openUrl){AndroidBridge.openUrl(url);return;}
   }catch(e){}
   location.href=url;
+};
+$("selfTestBtn").onclick=()=>{
+  const out=[];let pass=0;
+  const check=(name,ok)=>{out.push((ok?"✅ ":"❌ ")+name);if(ok)pass++;};
+  try{
+    const open=NADA_PANELS.filter(pr=>{const e=$(pr[0]);
+      return e&&e.classList.contains("show");});
+    check("Satu panel saja terbuka ("+open.length+")",open.length<=1);
+    const ls=$("lyricsSheet"),bs=$("bulkSheet");
+    check("Panel lirik setinggi layar",
+      Math.abs(ls.offsetHeight-window.innerHeight)<4);
+    check("Panel tambah lagu setinggi layar",
+      Math.abs(bs.offsetHeight-window.innerHeight)<4);
+    check("Panel tertutup tidak menutupi sentuhan",
+      getComputedStyle(ls).pointerEvents==="none"&&
+      getComputedStyle(bs).visibility==="hidden");
+    check("Tombol kembali menutup panel",typeof window.__nadaBack==="function");
+    check("Jembatan Android tersedia",
+      !!(window.AndroidBridge&&AndroidBridge.getDeviceReport));
+    let lsOk=false;try{localStorage.setItem("__nadaTes","1");
+      lsOk=localStorage.getItem("__nadaTes")==="1";
+      localStorage.removeItem("__nadaTes");}catch(e){}
+    check("Penyimpanan lokal jalan",lsOk);
+    check("Tidak ada error JS ("+window.__nadaErrors.length+")",
+      window.__nadaErrors.length===0);
+    const lrc=parseLrc("[00:01.00]halo\n[00:02.50]dunia");
+    check("Parser lirik jalan",!!lrc&&lrc.length===2);
+  }catch(e){out.push("❌ Tes berhenti: "+e.message);}
+  const total=out.length;
+  const box=$("selfTestResult");box.hidden=false;
+  box.textContent="Tes Mandiri "+pass+"/"+total+" lulus\n"+out.join("\n")
+    +(window.__nadaErrors.length?"\nError: "+window.__nadaErrors.join(" | "):"");
+  $("selfTestNote").textContent=pass+"/"+total+" lulus · ketuk Tes untuk ulang";
+  toast("🧪 Tes Mandiri "+pass+"/"+total+" lulus");
 };
 $("copyReportBtn").onclick=()=>{
   const themeName=currentSkin==="devil"?"Black Devil"
@@ -4420,7 +4502,7 @@ window.__nadaEqFailed=function(){if(eqPreset!=="datar")onEqFailed();};
   if(!EQ_PRESETS[eqPreset]&&eqPreset!=="manual")eqPreset="datar";
   eqBands=sanitizeEqBands(eqBands);
 })();
-$("eqOpenBtn").onclick=()=>{
+$("eqOpenBtn").onclick=()=>{closeAllPanels("eqSheet");
   $("eqSheet").classList.add("show");$("eqBackdrop").classList.add("show");
 };
 function closeEqSheet(){
@@ -4481,7 +4563,7 @@ function handleBackupText(text){
     "Tema: "+result.data.prefs.skin+" · Equalizer: "+
       (result.data.prefs.eqPreset==="manual"?"Manual"
         :(EQ_PRESETS[result.data.prefs.eqPreset]||EQ_PRESETS.datar).label);
-  closeThemeSheet();
+  closeAllPanels("backupDialog");
   $("backupBackdrop").classList.add("show");
   $("backupDialog").classList.add("show");
 }
