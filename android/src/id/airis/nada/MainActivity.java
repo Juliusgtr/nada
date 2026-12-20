@@ -1813,6 +1813,7 @@ public class MainActivity extends Activity {
                     .append(s.optLong("mtime")).append('|')
                     .append(s.optString("name")).append('|')
                     .append(s.optString("album")).append('|')
+                    .append(s.optString("relPath")).append('|')
                     .append(s.optString("lyricUri")).append('|')
                     .append(s.optString("lyricSize")).append('\n');
         }
@@ -1871,7 +1872,7 @@ public class MainActivity extends Activity {
                         throw new SecurityException("izin folder dicabut");
                     }
                     String rootId = DocumentsContract.getTreeDocumentId(treeUri);
-                    collectSongs(treeUri, rootId, array, 0, null,
+                    collectSongs(treeUri, rootId, array, 0, null, "",
                             generation, jobs, limitHit);
                 } catch (Throwable e) {
                     failure = e;
@@ -2175,7 +2176,7 @@ public class MainActivity extends Activity {
     }
 
     private void collectSongs(Uri treeUri, String documentId,
-            JSONArray array, int depth, String albumName,
+            JSONArray array, int depth, String albumName, String relDir,
             int generation, ArrayList<TagJob> jobs,
             boolean[] limitHit) throws Exception {
         if (depth > 6) return;
@@ -2240,7 +2241,10 @@ public class MainActivity extends Activity {
             if (DocumentsContract.Document.MIME_TYPE_DIR.equals(entry.mime)) {
                 try {
                     collectSongs(treeUri, entry.id, array, depth + 1,
-                            entry.name, generation, jobs, limitHit);
+                            entry.name,
+                            relDir + (entry.name == null ? "" : entry.name)
+                                    + "/",
+                            generation, jobs, limitHit);
                 } catch (Throwable ignored) {
                     // Subfolder rusak/tak terbaca dilewati, lagu lain lanjut.
                 }
@@ -2254,6 +2258,10 @@ public class MainActivity extends Activity {
                 song.put("key", key);
                 song.put("name", entry.name);
                 if (albumName != null) song.put("album", albumName);
+                // v1.52: jalur folder relatif dari akar pilihan, supaya
+                // tab Folder menampilkan subfolder (A7x/Anime Musik/...),
+                // bukan semua lagu jadi satu di akar.
+                song.put("relPath", relDir);
                 song.put("nativeUri", docUri.toString());
                 song.put("mtime", entry.mtime);
                 // File lirik pendamping terbaik di folder yang sama:
