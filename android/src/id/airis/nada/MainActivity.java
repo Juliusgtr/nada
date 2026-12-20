@@ -3,12 +3,14 @@ package id.airis.nada;
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.UriPermission;
 import android.content.ContentUris;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -16,6 +18,8 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.media.audiofx.Equalizer;
@@ -60,6 +64,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.Iterator;
 
 public class MainActivity extends Activity {
@@ -94,6 +101,178 @@ public class MainActivity extends Activity {
     private volatile float playbackSpeed = 1f;
     private volatile float replayGainVolume = 1f;
     private volatile String lastPlaybackFailure = null;
+
+    // Audio focus (v1.49): jeda saat panggilan, kecilkan saat audio lain,
+    // lanjut hanya bila dijeda oleh fokus. API 26+ AudioFocusRequest,
+    // Android 7 memakai requestAudioFocus lama.
+    private AudioManager audioManager = null;
+    private Object focusRequest = null; // AudioFocusRequest (API 26+)
+    private boolean focusHeld = false;
+    private boolean focusPaused = false;
+    private boolean focusLostTransient = false;
+    private float duckFactor = 1f;
+    private final AudioManager.OnAudioFocusChangeListener focusListener =
+            new AudioManager.OnAudioFocusChangeListener() {
+        @Override public void onAudioFocusChange(int change) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { handleFocusChange(change); }
+            });
+        }
+    };
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(
+                    intent.getAction())) return;
+            // Headset/Bluetooth lepas: jeda, jangan lanjut sendiri.
+            if (player != null) {
+                try {
+                    if (player.isPlaying()) {
+                        player.pause();
+                        evalJs("window.__nadaAudioFocus && "
+                                + "window.__nadaAudioFocus('noisy')");
+                    }
+                } catch (Throwable ignored) {}
+            }
+            focusPaused = false;
+            abandonAudioFocus();
+        }
+    };
+
+    private AudioManager audioManager() {
+        if (audioManager == null) {
+            audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        }
+        return audioManager;
+    }
+
+    private boolean requestAudioFocus() {
+        if (focusHeld && !focusLostTransient) return true;
+        AudioManager am = audioManager();
+        if (am == null) return true;
+        int result;
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (focusRequest == null) {
+                    focusRequest = new AudioFocusRequest.Builder(
+                            AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(
+                                            AudioAttributes.CONTENT_TYPE_MUSIC)
+                                    .build())
+                            .setWillPauseWhenDucked(false)
+                            .setOnAudioFocusChangeListener(focusListener,
+                                    mainHandler)
+                            .build();
+                }
+                result = am.requestAudioFocus(
+                        (AudioFocusRequest) focusRequest);
+            } else {
+                result = am.requestAudioFocus(focusListener,
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN);
+            }
+        } catch (Throwable e) {
+            return true; // OEM aneh: jangan blokir musik karenanya
+        }
+        focusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        if (focusHeld) focusLostTransient = false;
+        return focusHeld;
+    }
+
+    private void abandonAudioFocus() {
+        if (!focusHeld && focusRequest == null) return;
+        AudioManager am = audioManager();
+        try {
+            if (am != null) {
+                if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+                    am.abandonAudioFocusRequest(
+                            (AudioFocusRequest) focusRequest);
+                } else {
+                    am.abandonAudioFocus(focusListener);
+                }
+            }
+        } catch (Throwable ignored) {}
+        focusHeld = false;
+        focusLostTransient = false;
+        duckFactor = 1f;
+    }
+
+    private void applyPlayerVolume() {
+        try {
+            if (player != null) {
+                float v = replayGainVolume * duckFactor;
+                player.setVolume(v, v);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void handleFocusChange(int change) {
+        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            focusLostTransient = false;
+            boolean wasPlaying = false;
+            try { wasPlaying = player != null && player.isPlaying(); }
+            catch (Throwable ignored) {}
+            if (wasPlaying) {
+                try { player.pause(); } catch (Throwable ignored) {}
+                evalJs("window.__nadaAudioFocus && "
+                        + "window.__nadaAudioFocus('loss')");
+            }
+            focusPaused = false;
+            abandonAudioFocus();
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            focusLostTransient = true;
+            try {
+                if (player != null && player.isPlaying()) {
+                    player.pause();
+                    focusPaused = true;
+                    evalJs("window.__nadaAudioFocus && "
+                            + "window.__nadaAudioFocus('transient')");
+                }
+            } catch (Throwable ignored) {}
+        } else if (change
+                == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            duckFactor = 0.2f;
+            applyPlayerVolume();
+        } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            focusLostTransient = false;
+            focusHeld = true;
+            duckFactor = 1f;
+            applyPlayerVolume();
+            if (focusPaused) {
+                focusPaused = false;
+                try {
+                    if (player != null) {
+                        player.start();
+                        evalJs("window.__nadaAudioFocus && "
+                                + "window.__nadaAudioFocus('gain')");
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /** Simpan posisi terakhir sinkron sebelum proses dimatikan (Tutup). */
+    public static void savePositionBeforeStop() {
+        MainActivity activity = instance;
+        if (activity == null) return;
+        try {
+            if (activity.player == null || activity.currentUri == null) return;
+            int posMs = activity.player.getCurrentPosition();
+            if (posMs < 0) return;
+            SharedPreferences prefs = activity.prefs();
+            JSONObject root = new JSONObject(
+                    prefs.getString("critical_state", "{}"));
+            JSONObject last = root.optJSONObject("lastPlayback");
+            if (last == null) return;
+            String uri = last.optString("nativeUri", "");
+            if (!uri.isEmpty() && !uri.equals(activity.currentUri)) return;
+            last.put("positionSec", posMs / 1000.0);
+            last.put("updatedAt", System.currentTimeMillis());
+            root.put("lastPlayback", last);
+            prefs.edit().putString("critical_state", root.toString()).commit();
+        } catch (Throwable ignored) {}
+    }
 
     // Tag judul/artis/album: dibaca latar belakang bertahap setelah
     // playlist tampil dari nama file, hasil di-cache persisten per
@@ -132,6 +311,11 @@ public class MainActivity extends Activity {
                     return size() > 24;
                 }
             };
+    // Cover: maksimal 2 pekerja + dedupe URI yang sedang dibaca (v1.49).
+    private static final ExecutorService coverExecutor =
+            Executors.newFixedThreadPool(2);
+    private static final HashMap<String, ArrayList<String>> coverWaiters =
+            new HashMap<>();
     private static final LinkedHashMap<String, Bitmap> coverBitmapCache =
             new LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(
@@ -191,6 +375,10 @@ public class MainActivity extends Activity {
 
         requestNeededPermissions();
         startPlaybackService();
+        try {
+            registerReceiver(noisyReceiver, new IntentFilter(
+                    AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        } catch (Throwable ignored) {}
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor(
@@ -415,6 +603,11 @@ public class MainActivity extends Activity {
             // (JPEG maks 320px, base64) ke WebView; hasil di-cache.
             if (uri == null) return;
             synchronized (coverCache) {
+                ArrayList<String> waiters = coverWaiters.get(uri);
+                if (waiters != null) {
+                    waiters.add(key == null ? "" : key);
+                    return;
+                }
                 if (coverCache.containsKey(uri)) {
                     String cached = coverCache.get(uri);
                     Bitmap bitmap = coverBitmapCache.get(uri);
@@ -430,7 +623,12 @@ public class MainActivity extends Activity {
                     return;
                 }
             }
-            new Thread(new Runnable() {
+            synchronized (coverCache) {
+                ArrayList<String> waiters = new ArrayList<>();
+                waiters.add(key == null ? "" : key);
+                coverWaiters.put(uri, waiters);
+            }
+            coverExecutor.execute(new Runnable() {
                 @Override public void run() {
                     Bitmap bitmap = CoverExtractor.extract(
                             MainActivity.this, uri);
@@ -467,12 +665,22 @@ public class MainActivity extends Activity {
                             }
                         });
                     }
-                    evalJs("window.__nadaCover && window.__nadaCover("
-                            + JSONObject.quote(key == null ? "" : key) + ","
-                            + JSONObject.quote(uri) + ","
-                            + JSONObject.quote(dataUrl) + ")");
+                    ArrayList<String> waiters;
+                    synchronized (coverCache) {
+                        waiters = coverWaiters.remove(uri);
+                    }
+                    if (waiters == null || waiters.isEmpty()) {
+                        waiters = new ArrayList<>();
+                        waiters.add(key == null ? "" : key);
+                    }
+                    for (String waiterKey : waiters) {
+                        evalJs("window.__nadaCover && window.__nadaCover("
+                                + JSONObject.quote(waiterKey) + ","
+                                + JSONObject.quote(uri) + ","
+                                + JSONObject.quote(dataUrl) + ")");
+                    }
                 }
-            }).start();
+            });
         }
 
         @JavascriptInterface
@@ -864,6 +1072,7 @@ public class MainActivity extends Activity {
                         currentCoverUri = null;
                     }
                     pendingAutoplay = autoplay;
+                    if (autoplay) requestAudioFocus();
                     pendingSeekMs = Math.max(0, positionMs);
                     startPlayback(playGeneration, uri, autoplay, 0);
                 }
@@ -876,6 +1085,9 @@ public class MainActivity extends Activity {
                 @Override public void run() {
                     try { if (player != null && player.isPlaying()) player.pause(); }
                     catch (Exception ignored) {}
+                    // Jeda oleh pengguna: lepas fokus, jangan lanjut sendiri.
+                    focusPaused = false;
+                    abandonAudioFocus();
                 }
             });
         }
@@ -884,6 +1096,12 @@ public class MainActivity extends Activity {
         public void resumeNative() {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
+                    focusPaused = false;
+                    if (!requestAudioFocus()) {
+                        evalJs("window.__nadaAudioFocus && "
+                                + "window.__nadaAudioFocus('denied')");
+                        return;
+                    }
                     try { if (player != null) player.start(); }
                     catch (Exception ignored) {}
                 }
@@ -906,6 +1124,8 @@ public class MainActivity extends Activity {
                 @Override public void run() {
                     try {
                         playGeneration++;
+                        focusPaused = false;
+                        abandonAudioFocus();
                         if (player != null) { player.stop(); player.reset(); }
                     } catch (Exception ignored) {}
                 }
@@ -924,12 +1144,8 @@ public class MainActivity extends Activity {
             float v = volume;
             if (!(v >= 0f && v <= 1f)) v = 1f;
             replayGainVolume = v;
-            final float apply = v;
             runOnUiThread(new Runnable() {
-                @Override public void run() {
-                    try { if (player != null) player.setVolume(apply, apply); }
-                    catch (Exception ignored) {}
-                }
+                @Override public void run() { applyPlayerVolume(); }
             });
         }
 
@@ -1276,8 +1492,7 @@ public class MainActivity extends Activity {
                     closeFd();
                     // EQ ditempel sebelum bunyi pertama; gagal = tetap putar.
                     applyPlaybackSpeed(p);
-                    try { p.setVolume(replayGainVolume, replayGainVolume); }
-                    catch (Throwable ignored) {}
+                    applyPlayerVolume();
                     if (!applyEqualizer(p)) {
                         evalJs("window.__nadaEqFailed && window.__nadaEqFailed()");
                     }
@@ -1287,7 +1502,17 @@ public class MainActivity extends Activity {
                         catch (Throwable ignored) {}
                         pendingSeekMs = 0;
                     }
-                    if (autoplay) p.start();
+                    if (autoplay) {
+                        if (focusLostTransient || !requestAudioFocus()) {
+                            // Panggilan/audio lain sedang memakai fokus:
+                            // tunggu GAIN, jangan bunyi menabrak.
+                            focusPaused = true;
+                            evalJs("window.__nadaAudioFocus && "
+                                    + "window.__nadaAudioFocus('transient')");
+                        } else {
+                            p.start();
+                        }
+                    }
                     evalJs("window.__nadaNativePrepared && window.__nadaNativePrepared("
                             + p.getDuration() + "," + p.isPlaying() + ")");
                 }
@@ -1295,6 +1520,8 @@ public class MainActivity extends Activity {
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override public void onCompletion(MediaPlayer p) {
                     if (generation != playGeneration || p != player) return;
+                    focusPaused = false;
+                    abandonAudioFocus();
                     evalJs("window.__nadaNativeEnded && window.__nadaNativeEnded()");
                 }
             });
@@ -1361,6 +1588,8 @@ public class MainActivity extends Activity {
                 }
             }, 600);
         } else {
+            focusPaused = false;
+            abandonAudioFocus();
             String reason = lastPlaybackFailure == null
                     ? "file rusak/tidak bisa diputar" : lastPlaybackFailure;
             lastPlaybackFailure = null;
@@ -1546,13 +1775,14 @@ public class MainActivity extends Activity {
 
     private void savePlaylistCache(String folderUri, JSONArray songs,
             String signature) {
+        File tmp = null;
         try {
             JSONObject root = new JSONObject();
             root.put("folder", folderUri);
             root.put("signature", signature);
             root.put("savedAt", System.currentTimeMillis());
             root.put("songs", songs);
-            File tmp = new File(getFilesDir(), "playlist-cache.json.tmp");
+            tmp = new File(getFilesDir(), "playlist-cache.json.tmp");
             BufferedWriter writer = new BufferedWriter(
                     new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8"));
             writer.write(root.toString());
@@ -1564,6 +1794,10 @@ public class MainActivity extends Activity {
                 tmp.renameTo(dest);
             }
         } catch (Throwable ignored) {
+        } finally {
+            // Penyimpanan penuh/gagal rename: jangan tinggalkan sampah .tmp.
+            try { if (tmp != null && tmp.exists()) tmp.delete(); }
+            catch (Throwable ignored) {}
         }
     }
 
@@ -1630,6 +1864,7 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 JSONArray array = new JSONArray();
                 ArrayList<TagJob> jobs = new ArrayList<>();
+                final boolean[] limitHit = {false};
                 Throwable failure = null;
                 try {
                     if (!hasPersistedRead(treeUri)) {
@@ -1637,7 +1872,7 @@ public class MainActivity extends Activity {
                     }
                     String rootId = DocumentsContract.getTreeDocumentId(treeUri);
                     collectSongs(treeUri, rootId, array, 0, null,
-                            generation, jobs);
+                            generation, jobs, limitHit);
                 } catch (Throwable e) {
                     failure = e;
                 }
@@ -1674,6 +1909,10 @@ public class MainActivity extends Activity {
                         sendFolderError("Folder ini tidak berisi lagu yang "
                                 + "dikenali. Coba pilih folder lain ya.");
                     }
+                }
+                if (limitHit[0]) {
+                    evalJs("window.__nadaFolderLimit && "
+                            + "window.__nadaFolderLimit(2000)");
                 }
                 // Playlist sudah tampil; tag sisanya dibaca bertahap.
                 enqueueTagJobs(generation, jobs);
@@ -1742,8 +1981,9 @@ public class MainActivity extends Activity {
             @Override public void run() {
               synchronized (tagSaveLock) {
                 BufferedWriter writer = null;
+                File tmp = null;
                 try {
-                    File tmp = new File(getFilesDir(), "tag-cache.json.tmp");
+                    tmp = new File(getFilesDir(), "tag-cache.json.tmp");
                     writer = new BufferedWriter(new OutputStreamWriter(
                             new FileOutputStream(tmp), "UTF-8"));
                     writer.write(json);
@@ -1759,6 +1999,8 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) {
                 } finally {
                     try { if (writer != null) writer.close(); }
+                    catch (Throwable ignored) {}
+                    try { if (tmp != null && tmp.exists()) tmp.delete(); }
                     catch (Throwable ignored) {}
                 }
               }
@@ -1934,8 +2176,10 @@ public class MainActivity extends Activity {
 
     private void collectSongs(Uri treeUri, String documentId,
             JSONArray array, int depth, String albumName,
-            int generation, ArrayList<TagJob> jobs) throws Exception {
-        if (depth > 6 || array.length() >= 2000) return;
+            int generation, ArrayList<TagJob> jobs,
+            boolean[] limitHit) throws Exception {
+        if (depth > 6) return;
+        if (array.length() >= 2000) { limitHit[0] = true; return; }
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
                 treeUri, documentId);
         String[] projection = {
@@ -1985,11 +2229,18 @@ public class MainActivity extends Activity {
         }
         // Tahap 2: subfolder ditelusuri, lagu dicatat + pendamping liriknya.
         for (DirEntry entry : entries) {
-            if (array.length() >= 2000) return;
+            if (array.length() >= 2000) {
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(entry.mime)
+                        || (entry.name != null
+                                && isAudio(entry.name, entry.mime))) {
+                    limitHit[0] = true;
+                }
+                return;
+            }
             if (DocumentsContract.Document.MIME_TYPE_DIR.equals(entry.mime)) {
                 try {
                     collectSongs(treeUri, entry.id, array, depth + 1,
-                            entry.name, generation, jobs);
+                            entry.name, generation, jobs, limitHit);
                 } catch (Throwable ignored) {
                     // Subfolder rusak/tak terbaca dilewati, lagu lain lanjut.
                 }
@@ -2674,6 +2925,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { unregisterReceiver(noisyReceiver); } catch (Throwable ignored) {}
+        focusPaused = false;
+        abandonAudioFocus();
         tagGeneration++;
         synchronized (tagLock) { tagQueue.clear(); }
         releaseEqualizer();
