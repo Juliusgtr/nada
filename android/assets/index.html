@@ -630,6 +630,8 @@ html.light-mode .lyrics-body{scroll-behavior:auto}
 .playlist-bar button{flex:none;border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:99px;padding:7px 11px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
 .playlist-bar .pl-play{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-color:transparent}
 .library .sort-row,.library .playlist-bar{flex:none}
+.folder-bar b{flex:1 1 100%}
+.folder-bar button{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #list>li{gap:8px}
 .row-btn{width:34px;height:34px;font-size:17px;font-family:inherit}
 .row-btn.add-pl{color:var(--accent);font-weight:900}
@@ -934,6 +936,7 @@ stroke-linecap="round" opacity=".22"/>
 <button class="chip on" id="chipAll">Semua</button>
 <button class="chip" id="chipFav">♥ Favorit</button>
 <button class="chip" id="chipAlbum">💿 Album</button>
+<button class="chip" id="chipFolder">📁 Folder</button>
 <button class="chip" id="chipPlaylist">Playlistku</button>
 </div>
 <div class="sort-row"><span>↕️ Urutkan</span>
@@ -947,6 +950,12 @@ stroke-linecap="round" opacity=".22"/>
 <button id="playlistDeleteBtn" aria-label="Hapus playlist">🗑️</button>
 <button class="pl-add-many" id="playlistAddManyBtn">＋ Tambah Lagu</button>
 <button id="playlistExportM3uBtn" aria-label="Ekspor playlist M3U">⬇ M3U</button>
+</div>
+<div class="playlist-bar folder-bar" id="folderBar" hidden>
+<b id="folderBarName"></b>
+<button class="pl-play" id="folderPlayBtn">▶ Putar Semua</button>
+<button id="folderShuffleBtn">🔀 Acak</button>
+<button id="folderPlaylistBtn">🎧 Jadikan Playlist</button>
 </div>
 <div class="folder-alert" id="folderAlert" hidden><b>⚠️ Folder musik bermasalah</b><span id="folderAlertText"></span><br><button id="folderAlertBtn">📁 Pilih Folder Lagi</button></div>
 <ul id="list"></ul>
@@ -1042,7 +1051,7 @@ Cover Vibes<small>Warna mengikuti cover lagu 💿</small></button>
 </div>
 <div class="set-label">⬆️ Aplikasi</div>
 <div class="update-row">
-<div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.50</small></div>
+<div><b>⬆️ Update Nada</b><small id="updateVersionNote">Versi terpasang v1.52</small></div>
 <button id="checkUpdateBtn">Cek Update</button>
 </div>
 <div class="update-row">
@@ -1262,6 +1271,7 @@ function validSortMode(m){return SORT_MODES.indexOf(m)>=0?m:"title-asc";}
 let sortMode=validSortMode(prefs.sortMode);
 let lyricsOnlineAuto=prefs.lyricsOnlineAuto===true;
 let playlistMode=false,selectedPlaylistId=null,selectedSmartId=null,queueKeys=null;
+let folderMode=false,folderPath="";
 /* ===== v1.38 paket AIMP: antrean, M3U, A-B, kecepatan ===== */
 const SPEED_STEPS=[0.5,0.75,1,1.25,1.5,2];
 function validSpeed(v){const n=Number(v);
@@ -1492,6 +1502,8 @@ const name=String((t&&t.fileName)||"");
 if(name&&r.toLowerCase().endsWith("/"+name.toLowerCase()))
 r=r.slice(0,r.length-name.length);
 r=r.replace(/^\/+|\/+$/g,"").trim();
+if(!r&&t&&t.source!=="scan"&&t.folderAlbum)
+r=String(t.folderAlbum).trim();
 if(r)return r;
 return t&&t.source==="scan"?"(Seluruh HP)":"(Folder utama)";
 }
@@ -1526,6 +1538,78 @@ const filtered=(list||[]).filter(t=>bulkMatchFilter(t,filter)
 &&(!q||(t.title+" "+t.artist+" "+(t.album||"")+" "+bulkFolderOf(t))
 .toLowerCase().includes(q)));
 return sortTracks(filtered,mode,plays);
+}
+/* v1.51: tab Folder bertingkat dari relPath (folder pilihan maupun
+Pindai Semua). Folder bersarang tampil sebagai subfolder, lagu
+langsung di folder tampil di bawahnya. */
+function folderDirOf(t){
+let r=String((t&&t.relPath)||"").replace(/\\/g,"/");
+const name=String((t&&t.fileName)||"");
+if(name&&r.toLowerCase().endsWith("/"+name.toLowerCase()))
+r=r.slice(0,r.length-name.length);
+r=r.replace(/^\/+|\/+$/g,"").trim();
+/* v1.52: cache lama belum punya relPath; folderAlbum adalah nama
+folder induk langsung dari native, pakai sebagai cadangan supaya
+subfolder tetap tampil sebelum pindai ulang selesai. */
+if(!r&&t&&t.source!=="scan"&&t.folderAlbum)
+r=String(t.folderAlbum).replace(/^\/+|\/+$/g,"").trim();
+return r;
+}
+function folderParent(path){
+const p=String(path||"").replace(/^\/+|\/+$/g,"");
+const i=p.lastIndexOf("/");
+return i<0?"":p.slice(0,i);
+}
+function folderBase(path){
+const p=String(path||"").replace(/^\/+|\/+$/g,"");
+const i=p.lastIndexOf("/");
+return i<0?p:p.slice(i+1);
+}
+function folderTracks(list,path){
+const p=String(path||"").replace(/^\/+|\/+$/g,"");
+return (list||[]).filter(t=>{
+if(!p)return true;
+const d=folderDirOf(t);
+return d===p||d.indexOf(p+"/")===0;
+});
+}
+function folderChildren(list,path,query){
+const p=String(path||"").replace(/^\/+|\/+$/g,"");
+const q=String(query||"").trim().toLowerCase();
+const map=new Map(),direct=[],found=[];
+for(const t of list||[]){
+const d=folderDirOf(t);
+const under=!p||d===p||d.indexOf(p+"/")===0;
+if(!under)continue;
+if(d!==p){
+const rest=p?d.slice(p.length+1):d;
+const child=rest.split("/")[0];
+const childPath=p?p+"/"+child:child;
+if(!map.has(childPath))
+map.set(childPath,{name:child,path:childPath,count:0,isFolderRow:true});
+map.get(childPath).count++;
+}else if(!q)direct.push(t);
+if(q&&(t.title+" "+t.artist+" "+(t.album||"")+" "
++(t.fileName||"")+" "+d).toLowerCase().includes(q))
+found.push(t);
+}
+let folders=Array.from(map.values());
+if(q)folders=folders.filter(f=>f.name.toLowerCase().includes(q)
+||found.some(t=>{const d=folderDirOf(t);
+return d===f.path||d.indexOf(f.path+"/")===0;}));
+folders.sort((a,b)=>a.name.localeCompare(b.name,"id",
+{sensitivity:"base"}));
+return{folders, tracks:q?found:direct};
+}
+function makePlaylistFromFolder(list,path,playlists,id){
+const items=folderTracks(list,path);
+const name=folderBase(path)||"Folder Musik";
+let pl=(playlists||[]).find(x=>
+x.name.toLowerCase()===name.toLowerCase());
+const created=!pl;
+if(created)pl=createPlaylist(playlists,name,id);
+const added=addSongsToPlaylist(pl,items);
+return{playlist:pl,added,total:items.length,created};
 }
 function bulkExistingKeys(pl){
 return new Set((pl?pl.songs:[]).map(e=>e.key));
@@ -1562,7 +1646,9 @@ window.__nadaSortPlaylistLogic={SORT_MODES,validSortMode,sortTracks,
 sanitizePlaylists,createPlaylist,renamePlaylist,deletePlaylist,
 addSongToPlaylist,addSongsToPlaylist,bulkCandidates,bulkExistingKeys,
 bulkFolderOf,bulkGroupValue,bulkGroups,bulkMatchFilter,
-toggleBulkSelection,selectAllBulk,removeSongFromPlaylist};
+toggleBulkSelection,selectAllBulk,removeSongFromPlaylist,
+folderDirOf,folderParent,folderBase,folderTracks,folderChildren,
+makePlaylistFromFolder};
 let eqBands=Array.isArray(prefs.eqBands)?prefs.eqBands.slice(0,5):[0,0,0,0,0];
 function resolveLightMode(sdk,manual,ramMb,lowRam){
 if(manual===true||manual===false)return manual;
@@ -1671,6 +1757,9 @@ if(pair[0]==="lyricsSheet"&&typeof lyricsOpen!=="undefined")lyricsOpen=false;
 if(pair[0]==="bulkSheet"&&typeof bulkPlaylistId!=="undefined")bulkPlaylistId=null;
 return true;
 }
+}
+if(folderMode&&folderPath){
+folderPath=folderParent(folderPath);render(true);return true;
 }
 return false;
 };
@@ -1805,7 +1894,7 @@ toast((added?added+" lagu ditambahkan ♪":"Lagu itu sudah ada di playlist")
 if(added&&!current())scheduleInitialTrack();
 }
 function addNativeSongs(list,source,replace){
-let added=0,removed=0;
+let added=0,removed=0,changed=0;
 if(replace){
 const keep=new Set(list.map(x=>x.key));
 const before=tracks.length;
@@ -1829,6 +1918,11 @@ if(dup){
 dup.fileName=s.name||dup.fileName;
 if(s.mtime)dup.mtime=s.mtime;
 dup.folderAlbum=s.album||dup.folderAlbum;
+/* v1.52: cache lama tanpa relPath harus disegarkan dari pindai
+baru, kalau tidak tab Folder tetap semua jadi satu. */
+if(typeof s.relPath==="string"&&dup.relPath!==s.relPath){
+dup.relPath=s.relPath;changed++;
+}
 dup.lyricUri=s.lyricUri||null;dup.lyricName=s.lyricName||null;
 dup.lyricExt=s.lyricExt||null;dup.lyricSize=s.lyricSize||-1;
 if(s.tagDone||s.title||s.artist||s.albumTag)
@@ -1854,9 +1948,9 @@ mtime:typeof s.mtime==="number"?s.mtime:0,
 tagDone:!!s.tagDone,fav:favKeys.has(s.key)});
 added++;
 }
-if(added||removed){
+if(added||removed||changed){
 render();
-if(source!=="cache")
+if(source!=="cache"&&(added||removed))
 toast(added+" lagu dimuat ♪"+(removed?", "+removed+" lagu hilang dari folder":""));
 if(!current()&&tracks.length)scheduleInitialTrack();
 updatePlayUI();
@@ -2267,7 +2361,7 @@ li.onclick=()=>{
 if(longPressed){longPressed=false;return;}
 if(t.missing){toast("Lagu ini sudah tidak ada di folder musik");return;}
 playTrack(t.id,true,
-vItems.filter(x=>!x.missing).map(x=>x.key));
+vItems.filter(x=>x.key&&!x.missing).map(x=>x.key));
 showView("player");
 };
 const[heartBtn,addBtn,delBtn]=li.querySelectorAll(".row-btn");
@@ -2339,6 +2433,41 @@ li.querySelector("span").textContent=a.sub;
 li.onclick=()=>{selectedAlbum=a.name;render(true);};
 return li;
 }
+function vRowFolder(f){
+const li=document.createElement("li");
+li.innerHTML=`<div class="thumb" style="background:${gradient(f.name)}">📁</div>
+<div class="meta"><b></b><span></span></div><span class="chev">›</span>`;
+li.querySelector("b").textContent=f.name;
+li.querySelector("span").textContent=f.count+" lagu";
+li.onclick=()=>{folderPath=f.path;render(true);};
+return li;
+}
+function renderFolders(resetScroll){
+const all=eligibleTracks();
+const total=folderTracks(all,folderPath).length;
+const kids=folderChildren(all,folderPath,query);
+const songs=sortTracks(kids.tracks,sortMode,stats.plays);
+$("countLabel").textContent=total+" lagu";
+$("playlistBar").hidden=true;
+const bar=$("folderBar");bar.hidden=false;
+$("folderBarName").textContent="📁 "+(folderPath||"Folder Musik")
++" · "+total+" lagu";
+vKind="folder";vItems=kids.folders.concat(songs);
+vHeader=folderPath?{name:folderBase(folderPath),count:total,icon:"📁",
+backLabel:"‹ "+(folderBase(folderParent(folderPath))||"Folder"),
+onBack:()=>{folderPath=folderParent(folderPath);render(true);}}
+:null;
+vApply(resetScroll);
+emptyEl.style.display=vItems.length?"none":"block";
+if(!vItems.length){
+setEmptyState(query?"Tidak ditemukan di folder ini"
+:tracks.length?"Folder ini kosong":"Belum ada musik terbaca",
+query?"Coba kata pencarian lain, atau naik ke folder di atasnya."
+:tracks.length?"Tidak ada lagu di folder ini."
+:"Pilih folder musik sekali saja di menu Semua, folder aslimu tampil di sini.",
+false);
+}
+}
 function paintList(force){
 const[start,end]=vWindow();
 if(!force&&start===vStart&&end===vEnd)return;
@@ -2359,7 +2488,9 @@ frag.appendChild(back);
 if(start>0)frag.appendChild(vSpacer(start));
 for(let i=start;i<end;i++)
 frag.appendChild(vKind==="album"?vRowAlbum(vItems[i])
-:vKind==="playlist"?vRowPlaylist(vItems[i]):vRowTrack(vItems[i]));
+:vKind==="playlist"?vRowPlaylist(vItems[i])
+:vKind==="folder"&&vItems[i].isFolderRow?vRowFolder(vItems[i])
+:vRowTrack(vItems[i]));
 if(end<vItems.length)frag.appendChild(vSpacer(vItems.length-end));
 listEl.innerHTML="";
 listEl.appendChild(frag);
@@ -2395,6 +2526,7 @@ try{listEl.scrollTo({top:target,behavior:"smooth"});}
 catch(e){listEl.scrollTop=target;paintList(true);}
 }
 function render(resetScroll){
+if(folderMode){renderFolders(resetScroll);return;}
 if(albumMode&&!selectedAlbum){renderAlbums(resetScroll);return;}
 if(playlistMode&&!selectedPlaylistId&&!selectedSmartId){renderPlaylists(resetScroll);return;}
 const vis=visibleTracks();
@@ -2403,7 +2535,7 @@ const smart=playlistMode?SMART_PLAYLISTS.find(x=>x.id===selectedSmartId):null;
 $("countLabel").textContent=(pl?pl.songs.length
 :smart?vis.length:eligibleTracks().length)+" lagu";
 const bar=$("playlistBar");
-bar.hidden=!pl;
+bar.hidden=!pl;$("folderBar").hidden=true;
 if(pl)$("playlistBarName").textContent="🎧 "+pl.name;
 vKind="track";vItems=vis;
 vHeader=smart?{name:smart.name,count:vis.length,icon:smart.icon,
@@ -2432,7 +2564,7 @@ setEmptyState(favOnly?"Belum ada favorit":"Tidak ditemukan",
 favOnly?"Tap hati pada lagu untuk menandainya."
 :"Coba kata pencarian lain.",false);
 }else if(!tracks.length){
-const inAll=!favOnly&&!albumMode&&!playlistMode;
+const inAll=!favOnly&&!albumMode&&!playlistMode&&!folderMode;
 setEmptyState("Belum ada musik terbaca",
 inAll?"Ketuk tombol di bawah, lalu pilih folder yang berisi lagu-lagumu."
 :"Pilih folder musik sekali saja di menu Semua, lagu akan tampil di sini.",
@@ -2445,7 +2577,7 @@ const SMART_PLAYLISTS=[
 ];
 function renderPlaylists(resetScroll){
 $("countLabel").textContent=customPlaylists.length+" playlist";
-$("playlistBar").hidden=true;
+$("playlistBar").hidden=true;$("folderBar").hidden=true;
 let list=customPlaylists.filter(pl=>!query
 ||pl.name.toLowerCase().includes(query)
 ||pl.songs.some(e=>(e.title+" "+e.artist).toLowerCase().includes(query)));
@@ -2472,7 +2604,7 @@ false);
 }
 function renderAlbums(resetScroll){
 $("countLabel").textContent=eligibleTracks().length+" lagu";
-$("playlistBar").hidden=true;
+$("playlistBar").hidden=true;$("folderBar").hidden=true;
 const map=new Map();
 for(const t of eligibleTracks()){
 const name=albumOf(t);
@@ -2969,7 +3101,7 @@ const xhr=new XMLHttpRequest();
 xhr.open("GET","https://lrclib.net"+path,true);
 xhr.timeout=12000;
 try{xhr.setRequestHeader("Lrclib-Client",
-"Nada v1.50 (https://github.com/Juliusgtr/nada)");}catch(e){}
+"Nada v1.52 (https://github.com/Juliusgtr/nada)");}catch(e){}
 try{xhr.setRequestHeader("Accept","application/json");}catch(e){}
 xhr.onload=()=>{
 let data=null;
@@ -3561,9 +3693,9 @@ const pl=createPlaylist(customPlaylists,name,
 addSongsToPlaylist(pl,matched);
 savePlaylists();
 playlistMode=true;selectedPlaylistId=pl.id;selectedSmartId=null;
-favOnly=false;albumMode=false;selectedAlbum=null;
+favOnly=false;albumMode=false;selectedAlbum=null;folderMode=false;
 $("chipAll").classList.remove("on");$("chipFav").classList.remove("on");
-$("chipAlbum").classList.remove("on");$("chipPlaylist").classList.add("on");
+$("chipAlbum").classList.remove("on");$("chipFolder").classList.remove("on");$("chipPlaylist").classList.add("on");
 render(true);
 toast("⬆ M3U "+name+": "+matched.length+" cocok"
 +(unmatched.length?", "+unmatched.length+" tidak ketemu di folder":"")+" 🎧");
@@ -3597,19 +3729,51 @@ $("folderInput").onchange=e=>{addFiles(e.target.files);e.target.value="";};
 $("searchInput").addEventListener("input",e=>{query=e.target.value.trim().toLowerCase();render(true);});
 function setMode(mode){
 favOnly=mode==="fav";albumMode=mode==="album";
-playlistMode=mode==="playlist";
+playlistMode=mode==="playlist";folderMode=mode==="folder";
 if(!albumMode)selectedAlbum=null;
 selectedPlaylistId=null;selectedSmartId=null;
 $("chipAll").classList.toggle("on",mode==="all");
 $("chipFav").classList.toggle("on",mode==="fav");
 $("chipAlbum").classList.toggle("on",mode==="album");
+$("chipFolder").classList.toggle("on",mode==="folder");
 $("chipPlaylist").classList.toggle("on",mode==="playlist");
 render(true);
 }
 $("chipAll").onclick=()=>setMode("all");
 $("chipFav").onclick=()=>setMode("fav");
 $("chipAlbum").onclick=()=>setMode("album");
+$("chipFolder").onclick=()=>setMode("folder");
 $("chipPlaylist").onclick=()=>setMode("playlist");
+function playFolder(shufflePlay){
+let items=sortTracks(folderTracks(eligibleTracks(),folderPath),
+sortMode,stats.plays);
+if(!items.length){toast("Folder ini belum ada lagunya");return;}
+if(shufflePlay){
+items=items.slice();
+for(let i=items.length-1;i>0;i--){
+const j=Math.floor(Math.random()*(i+1));
+const tmp=items[i];items[i]=items[j];items[j]=tmp;
+}
+}
+playTrack(items[0].id,true,items.map(t=>t.key));
+showView("player");
+toast((shufflePlay?"🔀 Acak folder ":"▶ Folder ")
++(folderBase(folderPath)||"Folder Musik")
++" ("+items.length+" lagu)");
+}
+$("folderPlayBtn").onclick=()=>playFolder(false);
+$("folderShuffleBtn").onclick=()=>playFolder(true);
+$("folderPlaylistBtn").onclick=()=>{
+const res=makePlaylistFromFolder(eligibleTracks(),folderPath,
+customPlaylists,
+"pl"+Date.now()+"-"+Math.random().toString(36).slice(2,8));
+if(!res.total){toast("Folder ini belum ada lagunya");return;}
+savePlaylists();
+toast(res.added
+?"🎧 Playlist "+res.playlist.name+": "+res.added+" lagu ditambahkan"
++(res.total>res.added?", sisanya sudah ada":"")
+:"🎧 Playlist "+res.playlist.name+" sudah berisi semua lagu folder ini");
+};
 refreshSortButtons();
 $("sortBtn").onclick=()=>{
 openPicker("↕️ Urutkan lagu",SORT_OPTIONS,sortMode,(value,label)=>{
@@ -3723,10 +3887,10 @@ if(pendingAddTrack)addSongToPlaylist(pl,pendingAddTrack);
 pendingAddTrack=null;
 savePlaylists();closePlaylistDialog();
 playlistMode=true;selectedPlaylistId=pl.id;selectedSmartId=null;
-favOnly=false;albumMode=false;selectedAlbum=null;
+favOnly=false;albumMode=false;selectedAlbum=null;folderMode=false;
 $("chipAll").classList.remove("on");
 $("chipFav").classList.remove("on");
-$("chipAlbum").classList.remove("on");
+$("chipAlbum").classList.remove("on");$("chipFolder").classList.remove("on");
 $("chipPlaylist").classList.add("on");
 render(true);
 toast("Playlist "+pl.name+" dibuat 🎧");
@@ -4489,6 +4653,34 @@ const fc=bulkCandidates(sample,"",sortMode,stats.plays,
 check("Saringan folder/album/artis Tambah Lagu",
 fg.length===2&&fc.length===2&&!!($("bulkFolderBtn")
 &&$("bulkAlbumBtn")&&$("bulkArtistBtn")));
+const nest=[{key:"f1",title:"Satu",artist:"A7X",album:"",relPath:"A7x/",fileName:"1.mp3",source:"folder"},
+{key:"f2",title:"Dua",artist:"A7X",album:"",relPath:"A7x/Live/",fileName:"2.mp3",source:"folder"},
+{key:"f3",title:"Tiga",artist:"Anime",album:"",relPath:"Anime Musik/",fileName:"3.mp3",source:"scan"},
+{key:"f4",title:"Empat",artist:"Lain",album:"",relPath:"",fileName:"4.mp3",source:"folder"}];
+const rootKids=folderChildren(nest,"","");
+const a7xKids=folderChildren(nest,"A7x","");
+const pls=[];const mk1=makePlaylistFromFolder(nest,"A7x",pls,"pl-tes");
+const mk2=makePlaylistFromFolder(nest,"A7x",pls,"pl-tes2");
+check("Tab Folder bertingkat + jadikan playlist",
+rootKids.folders.length===2&&rootKids.tracks.length===1
+&&a7xKids.folders.length===1&&a7xKids.folders[0].path==="A7x/Live"
+&&folderTracks(nest,"A7x").length===2
+&&mk1.added===2&&mk2.added===0&&pls.length===1
+&&!!($("chipFolder")&&$("folderBar")));
+const cacheLama=[{key:"k1",title:"Satu",artist:"A7X",album:"",
+relPath:"",folderAlbum:"A7x",fileName:"1.opus",source:"folder"},
+{key:"k2",title:"Dua",artist:"Anime",album:"",relPath:"",
+folderAlbum:"Anime Musik",fileName:"2.opus",source:"folder"},
+{key:"k3",title:"Tiga",artist:"Lain",album:"",relPath:"",
+folderAlbum:"musrik",fileName:"3.opus",source:"folder"}];
+const folderNyata=tracks.filter(t=>t.source==="folder");
+const berRel=folderNyata.filter(t=>folderDirOf(t)).length;
+check("relPath subfolder terbaca ("+berRel+"/"+folderNyata.length
++" lagu folder)",
+folderChildren(cacheLama,"","").folders.length===3
+&&folderDirOf(cacheLama[0])==="A7x"
+&&(!folderNyata.length||berRel>0
+||folderNyata.every(t=>!t.folderAlbum)));
 const lrc=parseLrc("[00:01.00]halo\n[00:02.50]dunia");
 check("Parser lirik jalan",!!lrc&&lrc.length===2);
 }catch(e){out.push("❌ Tes berhenti: "+e.message);}
