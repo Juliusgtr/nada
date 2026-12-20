@@ -5,7 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
@@ -16,6 +19,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.PowerManager;
 import android.os.Process;
 import android.widget.RemoteViews;
 
@@ -55,26 +59,55 @@ public class PlaybackService extends Service {
     private MediaSession session;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    // v1.49 hemat: animator hanya mengganti frame notifikasi/widget.
+    // updateSession (metadata+bitmap) hanya saat status berubah lewat
+    // ACTION_UPDATE/seek, dan animasi berhenti total saat layar mati.
     private final Runnable animator = new Runnable() {
         @Override public void run() {
-            if (!playing) return;
+            if (!playing || !screenOn()) return;
             frame = (frame + 1) % frames().length;
-            updateSession();
             notifyNow();
             NadaWidget.updateAll(PlaybackService.this, title, artist, playing, frames()[frame]);
             handler.postDelayed(this, 900);
         }
     };
 
+    private boolean screenOn() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable e) {
+            return true;
+        }
+    }
+
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                handler.removeCallbacks(animator);
+            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                if (playing) {
+                    notifyNow();
+                    NadaWidget.updateAll(PlaybackService.this, title, artist,
+                            playing, frames()[frame]);
+                    handler.removeCallbacks(animator);
+                    handler.postDelayed(animator, 900);
+                }
+            }
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
-        airisBitmaps = new Bitmap[FRAMES_AIRIS.length];
-        devilBitmaps = new Bitmap[FRAMES_DEVIL.length];
-        for (int i = 0; i < FRAMES_AIRIS.length; i++) {
-            airisBitmaps[i] = BitmapFactory.decodeResource(getResources(), FRAMES_AIRIS[i]);
-            devilBitmaps[i] = BitmapFactory.decodeResource(getResources(), FRAMES_DEVIL[i]);
-        }
+        // Decode frame tema aktif saja (3 bitmap, bukan 6).
+        bitmaps();
+        try {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            registerReceiver(screenReceiver, filter);
+        } catch (Throwable ignored) {}
         session = new MediaSession(this, "NadaSession");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { if (!playing) MainActivity.control("toggle"); }
@@ -130,7 +163,7 @@ public class PlaybackService extends Service {
                     .apply();
             NadaWidget.updateAll(this, title, artist, playing, frames()[frame]);
             handler.removeCallbacks(animator);
-            if (playing) {
+            if (playing && screenOn()) {
                 if (!wasPlaying) frame = 0;
                 handler.postDelayed(animator, 900);
             }
@@ -140,6 +173,8 @@ public class PlaybackService extends Service {
     }
 
     private void stopEverything() {
+        // Posisi terakhir tersimpan sinkron sebelum proses dimatikan.
+        MainActivity.savePositionBeforeStop();
         handler.removeCallbacks(animator);
         if (session != null) {
             session.setActive(false);
@@ -214,7 +249,25 @@ public class PlaybackService extends Service {
     }
 
     private Bitmap[] bitmaps() {
-        return isDevil() ? devilBitmaps : airisBitmaps;
+        // Lazy per tema: tema lain baru didecode bila pengguna berganti.
+        if (isDevil()) {
+            if (devilBitmaps == null) {
+                devilBitmaps = new Bitmap[FRAMES_DEVIL.length];
+                for (int i = 0; i < FRAMES_DEVIL.length; i++) {
+                    devilBitmaps[i] = BitmapFactory.decodeResource(
+                            getResources(), FRAMES_DEVIL[i]);
+                }
+            }
+            return devilBitmaps;
+        }
+        if (airisBitmaps == null) {
+            airisBitmaps = new Bitmap[FRAMES_AIRIS.length];
+            for (int i = 0; i < FRAMES_AIRIS.length; i++) {
+                airisBitmaps[i] = BitmapFactory.decodeResource(
+                        getResources(), FRAMES_AIRIS[i]);
+            }
+        }
+        return airisBitmaps;
     }
 
     private RemoteViews buildRemoteViews() {
@@ -305,6 +358,13 @@ public class PlaybackService extends Service {
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel,
                         "Tutup", serviceIntent(ACTION_STOP, 4))
                 .build();
+    }
+
+    @Override
+    public void onDestroy() {
+        handler.removeCallbacks(animator);
+        try { unregisterReceiver(screenReceiver); } catch (Throwable ignored) {}
+        super.onDestroy();
     }
 
     @Override
