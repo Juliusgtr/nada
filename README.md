@@ -1,6 +1,6 @@
 # Nada♪ — Pemutar Musik Ringan Airis-chan
 
-Pemutar musik lokal untuk Android yang sangat ringan, hanya **182 KB** (versi terbaru **v1.50**), dengan tampilan pastel anime Airis-chan.
+Pemutar musik lokal untuk Android yang sangat ringan, hanya **186 KB** (versi terbaru **v1.52**), dengan tampilan pastel anime Airis-chan.
 
 - **Android 7.0 ke atas**, HP 32-bit maupun 64-bit bisa
 - Musik dibaca dari **folder yang kamu pilih sendiri**; pilihan **Pindai Semua Lagu di HP** tersedia di Pengaturan, bawaan mati, izin hanya diminta saat kamu menyalakannya
@@ -21,6 +21,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **182 KB** (versi te
 ## Fitur
 
 - Playlist dengan pencarian, favorit ♥, pengelompokan album, dan **sort** (Judul A–Z/Z–A, Terbaru, Terlama, Paling Sering Diputar, Terakhir Diputar)
+- **Tab 📁 Folder** folder aslimu tampil seperti di file manager (mis. A7x, Anime Musik), ketuk folder untuk isi lagunya saja, Putar Semua/Acak/Jadikan Playlist satu ketuk
 - **Playlistku** 🎧 buat playlist sendiri, tambah banyak lagu sekaligus pakai centang/Pilih Semua dengan **saringan Folder/Album/Artis** (pilih satu folder, semua lagunya langsung tercentang), putar semua atau acak; ikut Backup Data
 - Judul, artis, dan album dibaca dari **tag file** (MP3/Opus/FLAC/M4A/OGG), bukan nama file; lagu tanpa tag memakai nama file
 - **Lirik karaoke** 🎤 file `.lrc` senama lagu tampil sinkron seperti karaoke (ketuk baris untuk lompat), `.txt` dan lirik tertanam di tag juga dibaca
@@ -39,7 +40,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **182 KB** (versi te
 - **Cek update dari dalam aplikasi** 🔔 pemberitahuan bila ada versi baru (maksimal 1x sehari) plus tombol manual Cek Update
 - **Mode Ringan** 🍃 otomatis aktif di Android lama dan HP RAM kecil agar tetap smooth, bisa juga dinyalakan manual
 - Playlist langsung tampil dari cache, pindai ulang di latar belakang; banner jelas bila izin folder dicabut atau SD dilepas
-- Gambar WebP ringan: ukuran aplikasi turun dari 250 KB ke 142 KB (v1.50: 182 KB dengan Queue, M3U, ReplayGain, Pindai Semua, dan saringan Folder/Album/Artis) tanpa memangkas fitur
+- Gambar WebP ringan: ukuran aplikasi turun dari 250 KB ke 142 KB (v1.52: 186 KB dengan Queue, M3U, ReplayGain, Pindai Semua, saringan Folder/Album/Artis, dan tab Folder) tanpa memangkas fitur
 - Notifikasi pemutaran beranimasi Airis-chan dan widget layar utama
 - Statistik dengar dan lencana
 - Menu utama terkunci rapi, playlist bisa di-scroll, tampilan pas di layar pendek maupun panjang
@@ -47,7 +48,7 @@ Pemutar musik lokal untuk Android yang sangat ringan, hanya **182 KB** (versi te
 
 ## Cara instal
 
-1. Unduh `Nada-v1.50.apk` dari halaman **Releases** repositori ini (https://github.com/Juliusgtr/nada/releases/tag/v1.50), atau dari Gofile: https://gofile.io/d/TYbrkKce
+1. Unduh `Nada-v1.52.apk` dari halaman **Releases** repositori ini (https://github.com/Juliusgtr/nada/releases/tag/v1.52), atau dari Gofile: https://gofile.io/d/TYbrkKce
 2. Ketuk file APK untuk menginstal.
 3. Bila muncul peringatan Play Protect (wajar untuk aplikasi di luar Play Store), ketuk **Detail selengkapnya > Tetap instal**. Jangan matikan Play Protect.
 4. Buka Nada, masuk menu **Playlist**, ketuk **📁 Pilih Folder Musik**, lalu pilih folder yang berisi lagu-lagumu.
